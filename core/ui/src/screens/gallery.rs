@@ -126,8 +126,13 @@ impl Group {
     }
 }
 
+/// The complete gallery in Studio order, without rendering any thumbnails.
+pub(crate) fn kinds(display: Display, engine: bool) -> impl Iterator<Item = Kind> {
+    Group::ALL.into_iter().flat_map(move |group| group.kinds(display, engine))
+}
+
 /// The data a gauge can show on this display.
-pub(super) fn sensors(engine: bool) -> Vec<Sensor> {
+pub(crate) fn sensors(engine: bool) -> Vec<Sensor> {
     Sensor::ALL
         .into_iter()
         .filter(|s| engine || !Kind::Instrument(Part::Bar(*s)).needs_engine())
@@ -135,7 +140,7 @@ pub(super) fn sensors(engine: bool) -> Vec<Sensor> {
 }
 
 /// A name that also tells two gauges or two spectra apart.
-pub(super) fn title(kind: Kind) -> String {
+pub(crate) fn title(kind: Kind) -> String {
     let find = |name: Option<&'static str>| localize(name.unwrap_or_default());
     match kind {
         Kind::Instrument(Part::Spectrum(style)) => {
@@ -169,7 +174,7 @@ fn place(kind: Kind) -> (u16, u16, u16, u16) {
 }
 
 /// The widget exactly as it is added to a page.
-fn fresh(kind: Kind, display: Display) -> Widget {
+pub(crate) fn fresh(kind: Kind, display: Display) -> Widget {
     let mut widget = Widget::new(kind);
     (widget.x, widget.y, widget.width, widget.height) = place(kind);
     if !display.mono && !kind.is_text() {
@@ -422,13 +427,28 @@ fn cards(group: Group, display: Display, engine: bool, dpi: f32) -> Vec<Card> {
         .collect()
 }
 
-fn has_room(widgets: &[Widget], kind: Kind) -> bool {
+pub(crate) fn has_room(widgets: &[Widget], kind: Kind) -> bool {
     let media = widgets.iter().filter(|w| w.kind == Kind::Media).count();
     widgets.len() < MAX_WIDGETS && (kind != Kind::Media || media < MAX_MEDIA)
 }
 
+/// Backgrounds go under everything. Other widgets land in the middle.
+pub(crate) fn insert(widgets: &mut Vec<Widget>, mut widget: Widget) -> usize {
+    if matches!(widget.kind, Kind::Gradient | Kind::Aurora) {
+        widgets.insert(0, widget);
+        return 0;
+    }
+    if !widgets.is_empty() {
+        widget.x = 250 + widget.x / 2;
+        widget.y = 250 + widget.y / 2;
+        widget.width /= 2;
+        widget.height = (widget.height / 2).max(50);
+    }
+    widgets.push(widget);
+    widgets.len() - 1
+}
+
 impl Studio {
-    /// Backgrounds go under everything. Other widgets land in the middle.
     fn add_widget(&mut self, kind: Kind, cx: &mut Context<Self>) {
         if !has_room(&self.draft.widgets, kind) {
             return;
@@ -440,19 +460,7 @@ impl Studio {
             widget.text = ngine_core::telemetry::battery_key(&only.key);
         }
         self.field = None;
-        if matches!(kind, Kind::Gradient | Kind::Aurora) {
-            self.selected = 0;
-            self.draft.widgets.insert(0, widget);
-        } else {
-            if !self.draft.widgets.is_empty() {
-                widget.x = 250 + widget.x / 2;
-                widget.y = 250 + widget.y / 2;
-                widget.width /= 2;
-                widget.height = (widget.height / 2).max(50);
-            }
-            self.selected = self.draft.widgets.len();
-            self.draft.widgets.push(widget);
-        }
+        self.selected = insert(&mut self.draft.widgets, widget);
         cx.notify();
     }
 

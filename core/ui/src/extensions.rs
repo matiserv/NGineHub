@@ -58,6 +58,7 @@ pub const INTEGRATION: Integration = Integration {
     description: || t!("hub.sdk.intro"),
     icon: Icon::Grid,
     accent: ACCENT,
+    controls: None,
     mount,
     background: None,
     isolated: || false,

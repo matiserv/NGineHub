@@ -20,6 +20,10 @@ use crate::layout::{Element, LayoutCache};
 use crate::live::Frame;
 use crate::moment::{Input, Moment};
 
+/// Maximum idle time supported by the shared lighting power control.
+/// Zero disables the timer.
+pub const MAX_IDLE_MINUTES: u16 = 60;
+
 pub mod aliases;
 pub mod argb;
 pub mod channels;
@@ -337,6 +341,27 @@ pub(crate) fn lock(path: &Path) -> io::Result<File> {
 
 pub fn load(key: &str) -> io::Result<Look> {
     Ok(read(&file()?)?.remove(key).unwrap_or_default())
+}
+
+/// Compare and update under the same file lock as the desktop editor.
+pub fn save_current(key: &str, expected: &Look, next: &Look) -> io::Result<bool> {
+    let path = file()?;
+    std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let _guard = lock(&path)?;
+    let mut all = entries(&path)?;
+    let current = all
+        .get(key)
+        .cloned()
+        .map(serde_json::from_value::<Look>)
+        .transpose()?
+        .unwrap_or_default();
+    if &current != expected {
+        return Ok(false);
+    }
+    all.insert(key.to_owned(), serde_json::to_value(next)?);
+    write(&path, &all)?;
+    watch::changed();
+    Ok(true)
 }
 
 pub fn save(key: &str, look: &Look) -> io::Result<()> {

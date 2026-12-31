@@ -66,6 +66,19 @@ impl Layout {
             && (0..self.page_count()).all(|i| self.page(i).is_some_and(PageRef::valid))
     }
 
+    /// Settings backups retain local references, not copies of videos.
+    /// Check every page before replacing a working layout.
+    pub fn media_available(&self) -> bool {
+        (0..self.page_count()).all(|i| {
+            self.page(i).is_some_and(|p| {
+                p.widgets.iter().filter(|w| w.kind == Kind::Media).all(|w| {
+                    let path = std::path::Path::new(&w.text);
+                    super::media::local_path(path) && path.is_file()
+                })
+            })
+        })
+    }
+
     pub fn page(&self, index: usize) -> Option<PageRef<'_>> {
         if !self.valid_index(index) {
             return None;

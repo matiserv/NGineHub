@@ -479,46 +479,53 @@ pub fn mount(
         editors.push(driver::editor(cx));
     }
     refresh(hardware, cx);
-    let devices = move |cx: &App| {
-        let roster = cx
-            .try_global::<Services>()
-            .and_then(|services| services.sessions.roster(hardware.family));
-        let error = cx.try_global::<Readings>().and_then(|all| {
-            let last = all.0[hardware.family as usize].as_ref()?;
-            last.as_ref().err().copied()
-        });
-        let reports: Vec<_> = cx
-            .try_global::<Inventory>()
-            .into_iter()
-            .flat_map(|inventory| &inventory.reports)
-            .filter(|report| report.entry.id == integration.id)
-            .map(|report| &report.device)
-            .collect();
-        assemble(
-            Sources {
-                family: hardware.family,
-                own: own(),
-                reports: &reports,
-                readings: readings(hardware.family, cx),
-                error,
-                link: link(hardware.family, cx),
-                devices: roster.as_ref().map_or(&[], |roster| &roster.devices[..]),
-            },
-            |target| {
-                effects::connection(
-                    hardware,
-                    &cx.try_global::<Services>()?.sessions,
-                    roster.as_ref()?,
-                    target,
-                )
-            },
-        )
-    };
+    let devices = move |cx: &App| controls(integration, hardware, own, cx);
     let page = device_panel::mount_from(integration, devices, category, editors, cx);
     let kind = category.and_then(DeviceKind::from_id);
     let instance = crate::selected_device(cx).map(str::to_owned);
     crate::panel::PanelView::new(
         cx.new(|cx| notice::Page::new(integration, hardware.family, kind, instance, page.0, cx)),
+    )
+}
+
+pub fn controls(
+    integration: &'static Integration,
+    hardware: Hardware,
+    own: fn() -> Vec<Device>,
+    cx: &App,
+) -> Vec<Device> {
+    let roster = cx
+        .try_global::<Services>()
+        .and_then(|services| services.sessions.roster(hardware.family));
+    let error = cx.try_global::<Readings>().and_then(|all| {
+        let last = all.0[hardware.family as usize].as_ref()?;
+        last.as_ref().err().copied()
+    });
+    let reports: Vec<_> = cx
+        .try_global::<Inventory>()
+        .into_iter()
+        .flat_map(|inventory| &inventory.reports)
+        .filter(|report| report.entry.id == integration.id)
+        .map(|report| &report.device)
+        .collect();
+    assemble(
+        Sources {
+            family: hardware.family,
+            own: own(),
+            reports: &reports,
+            readings: readings(hardware.family, cx),
+            error,
+            link: link(hardware.family, cx),
+            devices: roster.as_ref().map_or(&[], |roster| &roster.devices[..]),
+        },
+        |target| {
+            effects::connection(
+                hardware,
+                &cx.try_global::<Services>()?.sessions,
+                roster.as_ref()?,
+                target,
+            )
+        },
     )
 }
 

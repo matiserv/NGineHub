@@ -31,6 +31,8 @@ pub struct Integration {
     pub description: fn() -> &'static str,
     pub icon: Icon,
     pub accent: u32,
+    /// Reuse the same protocol handles without opening the integration page.
+    pub controls: Option<fn(&App) -> Vec<crate::device_panel::Device>>,
     pub mount: fn(Option<&str>, Navigation, &mut App) -> crate::panel::PanelView,
     /// Dla integracji z własnym zasobnikiem zamiast osobnego silnika.
     pub background: Option<fn(Navigation, &mut App)>,
@@ -503,6 +505,10 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
             release_when_hidden(cx);
             if home.is_some() {
                 crate::remote::monitor(isolated, cx);
+                #[cfg(windows)]
+                if !isolated {
+                    crate::mobile::start(cx);
+                }
                 if !isolated {
                     // Przy starcie z systemem silnik Audio uruchamia się sam,
                     // ale pilnuje go i tak hub.

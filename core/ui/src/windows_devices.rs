@@ -49,6 +49,7 @@ pub const INTEGRATION: Integration = Integration {
     description: || NAME,
     icon: Icon::Lamp,
     accent: ACCENT,
+    controls: None,
     mount,
     background: None,
     isolated: || false,

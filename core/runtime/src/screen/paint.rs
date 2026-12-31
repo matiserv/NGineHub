@@ -535,6 +535,10 @@ impl Renderer {
             _ => None,
         }
     }
+    /// One-shot previews and transfers must wait for every asynchronous source.
+    pub fn media_ready(&self) -> bool {
+        self.files.ready()
+    }
     pub fn media_failed(&self, path: &str) -> bool {
         self.files.failed(path)
     }

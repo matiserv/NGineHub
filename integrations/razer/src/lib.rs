@@ -46,6 +46,7 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Mouse,
     accent: ngine_core::badge::Badge::Raze.accent(),
     description: || t!("razer.summary"),
+    controls: Some(|cx| hardware::controls(&INTEGRATION, DEVICES, settings::connected, cx)),
     mount: |tab, _, cx| {
         hardware::mount(
             &INTEGRATION,

@@ -17,7 +17,7 @@ fn resize(image: &image::RgbaImage) -> anyhow::Result<ImageFrame> {
     Ok(ImageFrame::from_rgba(output.into_raw())?)
 }
 
-fn decode(path: &Path) -> anyhow::Result<Clip> {
+pub(crate) fn decode(path: &Path) -> anyhow::Result<Clip> {
     let file = std::fs::File::open(path)?;
     let info = file.metadata()?;
     anyhow::ensure!(info.is_file() && info.len() <= 32 * 1024 * 1024);

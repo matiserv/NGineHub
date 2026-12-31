@@ -10,7 +10,7 @@ use std::{cell::RefCell, collections::BTreeSet};
 #[cfg(windows)]
 mod embedded;
 #[cfg(windows)]
-pub use embedded::{DeviceService, TrayState, Update, batteries, mount, start};
+pub use embedded::{DeviceService, TrayState, Update, batteries, devices, mount, start};
 
 /// Optional initial capability query. Work is only scheduled once for a
 /// given physical device while this panel is open.

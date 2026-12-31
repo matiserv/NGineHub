@@ -1,0 +1,21 @@
+{
+  "mobile_system.csv_pc": "Choisir un fichier CSV sur le PC",
+  "mobile_system.exe_pc": "Ajouter un jeu depuis le PC",
+  "mobile_system.install": "Confirmer l’installation sur le PC",
+  "mobile_system.session": "Active pour cette session du Hub",
+  "mobile_system.settings": "Ouvrir les paramètres sur le PC",
+  "mobile_system.backup": "Sauvegarde des paramètres sur le PC",
+  "mobile_system.create": "Sauvegarder les paramètres",
+  "mobile_system.restore": "Restaurer les paramètres sauvegardés",
+  "mobile_system.grants": "Autorisations de ce téléphone",
+  "mobile_system.external": "Autorisations des extensions sur le PC",
+  "mobile_system.configure": "Configurer sur le PC",
+  "mobile_system.stop_game": "Arrêter d’enregistrer le son du jeu",
+  "mobile_system.stop_mic": "Arrêter d’enregistrer le microphone",
+  "mobile_system.stop_discord": "Arrêter d’enregistrer Discord",
+  "mobile_system.startup": "Démarrage du hub et des intégrations",
+  "mobile_system.modules": "Paramètres des intégrations",
+  "mobile_system.record": "Règles d’enregistrement",
+  "mobile_system.device": "Paramètres des écrans",
+  "mobile_system.profile": "Scènes RVB enregistrées"
+}

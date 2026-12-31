@@ -52,6 +52,7 @@ pub const INTEGRATION: Integration = Integration {
         });
         lights.collect()
     },
+    controls: Some(|_| connected()),
     mount: |tab, _, cx| ngine_ui::network::mount::<panel::Lights>(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),

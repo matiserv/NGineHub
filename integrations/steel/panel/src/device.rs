@@ -122,19 +122,50 @@ impl Connection for EngineConnection {
 
 /// Osobne, krótkie połączenie: odpowiedź trafia tylko do tego, kto pytał.
 fn ask_engine(request: Request) -> Result<Reading, Error> {
+    exchange(
+        Command::Device(request),
+        PATIENCE,
+        &|| true,
+        |update| match update {
+            Update::Device(result) => Some(result),
+            _ => None,
+        },
+    )
+}
+
+pub(super) fn set_idle(before: u16, minutes: u16, active: &dyn Fn() -> bool) -> Result<(), Error> {
+    exchange(
+        Command::LightsSleep { before, minutes },
+        Duration::from_secs(3),
+        active,
+        |update| match update {
+            Update::LightsSleep(result) => Some(result),
+            _ => None,
+        },
+    )
+}
+
+fn exchange<T: Send + 'static>(
+    command: Command,
+    timeout: Duration,
+    active: &dyn Fn() -> bool,
+    select: fn(Update) -> Option<Result<T, Error>>,
+) -> Result<T, Error> {
     let connect = steelngine_core::ipc::connect;
     if !ngine_ui::link::ensure_engine(connect, "steelngine-engine.exe") {
         return Err(Error::Unavailable);
     }
     let (mut tx, mut rx) = connect().map_err(|_| Error::Unavailable)?;
-    tx.send(&Command::Device(request))
-        .map_err(|_| Error::Unavailable)?;
-    let until = Instant::now() + PATIENCE;
+    if !active() {
+        return Err(Error::Unavailable);
+    }
+    tx.send(&command).map_err(|_| Error::Unavailable)?;
+    let until = Instant::now() + timeout;
     let (done, answer) = mpsc::channel();
     // Odczyt z potoku nie ma limitu czasu, więc czeka na niego osobny wątek.
     thread::spawn(move || {
         while let Ok(Some(update)) = rx.recv::<Update>() {
-            if let Update::Device(result) = update {
+            if let Some(result) = select(update) {
                 let _ = done.send(result);
                 break;
             }
@@ -143,7 +174,7 @@ fn ask_engine(request: Request) -> Result<Reading, Error> {
             }
         }
     });
-    let answer = answer.recv_timeout(PATIENCE);
+    let answer = answer.recv_timeout(timeout);
     let _ = tx.finish();
     answer.unwrap_or(Err(Error::Unavailable))
 }

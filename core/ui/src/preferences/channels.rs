@@ -21,6 +21,8 @@ use std::{collections::BTreeMap, time::Duration};
 
 mod argb_panel;
 mod controls;
+#[cfg(windows)]
+pub(crate) mod remote;
 mod save;
 use save::Stage;
 const PAGE: usize = 12;
@@ -99,7 +101,7 @@ impl RatePanel {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum Target {
     Digital(Family, u64, Digital, SavedLengths),
     Razer(String, Option<Lengths>),
@@ -370,6 +372,79 @@ fn rate_label(rate: Rate) -> String {
     }
 }
 
+// Keep protocol ownership, duplicate detection and connector geometry the
+// same for the desktop draft and the authenticated mobile document.
+fn discover(
+    next: &mut Panel,
+    previous: &mut Panel,
+    entries: &[Integration],
+    cx: &App,
+) -> Option<&'static str> {
+    let mut notice = None;
+    if let Some(services) = cx.try_global::<Services>() {
+        for integration in entries {
+            let Some(RgbSupport::Controller(h)) = integration.rgb else {
+                continue;
+            };
+            let Some(roster) = services.sessions.roster(h.family) else {
+                continue;
+            };
+            if roster.session.attached() {
+                next.external
+                    .extend(roster.devices.iter().map(|device| device.key()));
+                continue;
+            }
+            for device in roster.devices.iter() {
+                let Some(map) = device.digital.as_ref() else {
+                    continue;
+                };
+                let key = device.key();
+                let Ok(saved) = map.snapshot() else {
+                    notice = Some(t!("argb.read_failed"));
+                    continue;
+                };
+                next.check_scan(&key, roster.sampled, map);
+                if matches!(next.stage(&key), Stage::Refresh(_))
+                    && let Some(previous) = previous.lengths.remove(&key)
+                {
+                    next.lengths.insert(key, previous);
+                    continue;
+                }
+                let target = Target::Digital(h.family, roster.revision, map.clone(), saved);
+                let editor = LengthsEditor::new(target, previous.lengths.remove(&key));
+                next.lengths.insert(key, editor);
+            }
+        }
+    }
+    if let Some(inventory) = cx.try_global::<crate::Inventory>() {
+        let controllers = razer(inventory);
+        next.duplicate = controllers.len() > 1;
+        if let [(id, name)] = controllers.as_slice() {
+            let key = lights::key(Part::Strip, id);
+            if !next.external.contains(&key) {
+                match Lengths::load(id) {
+                    Ok(saved) => {
+                        let target = Target::Razer(id.to_string(), saved);
+                        let editor = LengthsEditor::new(target, previous.lengths.remove(&key));
+                        next.entries.insert(
+                            key.clone(),
+                            Entry {
+                                name: name.to_string(),
+                                part: Part::Strip,
+                                map: razer_ports(saved.unwrap_or_default()),
+                            },
+                        );
+                        next.lengths.insert(key, editor);
+                    }
+                    Err(_) => notice = Some(t!("argb.read_failed")),
+                }
+            }
+        }
+    }
+    next.prepare_argb(previous);
+    notice
+}
+
 impl Settings {
     pub(super) fn refresh_outputs(&mut self, cx: &mut Context<Self>) {
         if self.tab == Tab::Channels {
@@ -389,68 +464,9 @@ impl Settings {
             ..Default::default()
         };
         self.notice = next.orders.is_none().then(|| t!("studio.channels_error"));
-        if let Some(services) = cx.try_global::<Services>() {
-            for integration in self.entries {
-                let Some(RgbSupport::Controller(h)) = integration.rgb else {
-                    continue;
-                };
-                let Some(roster) = services.sessions.roster(h.family) else {
-                    continue;
-                };
-                if roster.session.attached() {
-                    next.external
-                        .extend(roster.devices.iter().map(|device| device.key()));
-                    continue;
-                }
-                for device in roster.devices.iter() {
-                    let Some(map) = device.digital.as_ref() else {
-                        continue;
-                    };
-                    let key = device.key();
-                    let Ok(saved) = map.snapshot() else {
-                        self.notice = Some(t!("argb.read_failed"));
-                        continue;
-                    };
-                    next.check_scan(&key, roster.sampled, map);
-                    if matches!(next.stage(&key), Stage::Refresh(_))
-                        && let Some(previous) = self.channels.lengths.remove(&key)
-                    {
-                        next.lengths.insert(key, previous);
-                        continue;
-                    }
-                    let target = Target::Digital(h.family, roster.revision, map.clone(), saved);
-                    let editor = LengthsEditor::new(target, self.channels.lengths.remove(&key));
-                    next.lengths.insert(key, editor);
-                }
-            }
+        if let Some(error) = discover(&mut next, &mut self.channels, self.entries, cx) {
+            self.notice = Some(error);
         }
-        if let Some(inventory) = cx.try_global::<crate::Inventory>() {
-            let controllers = razer(inventory);
-            next.duplicate = controllers.len() > 1;
-            if let [(id, name)] = controllers.as_slice() {
-                let key = lights::key(Part::Strip, id);
-                if !next.external.contains(&key) {
-                    match Lengths::load(id) {
-                        Ok(saved) => {
-                            let target = Target::Razer(id.to_string(), saved);
-                            let editor =
-                                LengthsEditor::new(target, self.channels.lengths.remove(&key));
-                            next.entries.insert(
-                                key.clone(),
-                                Entry {
-                                    name: name.to_string(),
-                                    part: Part::Strip,
-                                    map: razer_ports(saved.unwrap_or_default()),
-                                },
-                            );
-                            next.lengths.insert(key, editor);
-                        }
-                        Err(_) => self.notice = Some(t!("argb.read_failed")),
-                    }
-                }
-            }
-        }
-        next.prepare_argb(&mut self.channels);
         // Keep drafts while a controller is disconnected. They are never
         // rendered or saved without a freshly discovered instance and port.
         for (key, edit) in std::mem::take(&mut self.channels.lengths) {

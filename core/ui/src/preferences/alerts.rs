@@ -11,10 +11,10 @@ use ngine_core::{
 
 const REPEATS: [u16; 6] = [0, 5, 10, 30, 60, 180];
 /// Jak długo trwa zmiana RGB. Zero: na stałe.
-const LASTS: [u16; 6] = [0, 3, 10, 30, 60, 300];
+pub(crate) const LASTS: [u16; 6] = [0, 3, 10, 30, 60, 300];
 
 /// Rodzaje na liście. Próg przechodzi między obiema regułami baterii.
-fn kinds(percent: u8) -> [(Trigger, &'static str); 7] {
+pub(crate) fn kinds(percent: u8) -> [(Trigger, &'static str); 7] {
     [
         (Trigger::BatteryBelow(percent), t!("alerts.kind.below")),
         (Trigger::BatteryAbove(percent), t!("alerts.kind.above")),
@@ -244,24 +244,7 @@ impl Settings {
 
     /// Pokazuje regułę tak, jak będzie wyglądać, bez czekania na zdarzenie.
     fn test_rule(&mut self, rule: &Rule, cx: &mut Context<Self>) {
-        let seen = status::seen(cx);
-        let wanted = |key: &str| rule.device.as_ref().is_none_or(|device| device.key == key);
-        let found = seen.into_iter().find(|seen| wanted(&seen.key));
-        let (key, name) = match (&rule.device, found) {
-            (Some(device), _) => (device.key.clone(), device.name.clone()),
-            (None, Some(seen)) => (seen.key, seen.name),
-            (None, None) => (String::new(), "NGineHub".into()),
-        };
-        let notice = Notice {
-            rule: rule.clone(),
-            key,
-            name,
-            battery: rule.trigger.percent().map(|percent| Battery {
-                percent,
-                charging: None,
-            }),
-            text: String::new(),
-        };
+        let notice = preview(rule, cx);
         let shown = status::show(&notice, &self.nav, cx);
         self.notice = (!shown).then(|| t!("alerts.failed"));
     }
@@ -429,7 +412,7 @@ impl Settings {
     }
 }
 
-fn light_time(seconds: u16) -> SharedString {
+pub(crate) fn light_time(seconds: u16) -> SharedString {
     match seconds {
         0 => t!("alerts.light.stays").into(),
         _ => t!("alerts.light.seconds", seconds).into(),
@@ -438,7 +421,7 @@ fn light_time(seconds: u16) -> SharedString {
 
 /// Podłączone urządzenia i to z reguły, nawet jeśli teraz go nie ma.
 /// Dwie takie same myszy dostają numery, bo lista rozróżnia wpisy po nazwie.
-fn targets(rule: &Rule, cx: &App) -> (SharedString, Vec<Target>, Vec<SharedString>) {
+pub(crate) fn targets(rule: &Rule, cx: &App) -> (SharedString, Vec<Target>, Vec<SharedString>) {
     let mut targets: Vec<Target> = status::seen(cx)
         .into_iter()
         .map(|seen| Target {
@@ -474,4 +457,25 @@ fn targets(rule: &Rule, cx: &App) -> (SharedString, Vec<Target>, Vec<SharedStrin
         .chain(targets.iter().map(|target| target.name.clone().into()))
         .collect();
     (current, targets, names)
+}
+
+pub(crate) fn preview(rule: &Rule, cx: &App) -> Notice {
+    let seen = status::seen(cx);
+    let wanted = |key: &str| rule.device.as_ref().is_none_or(|device| device.key == key);
+    let found = seen.into_iter().find(|seen| wanted(&seen.key));
+    let (key, name) = match (&rule.device, found) {
+        (Some(device), _) => (device.key.clone(), device.name.clone()),
+        (None, Some(seen)) => (seen.key, seen.name),
+        (None, None) => (String::new(), "NGineHub".into()),
+    };
+    Notice {
+        rule: rule.clone(),
+        key,
+        name,
+        battery: rule.trigger.percent().map(|percent| Battery {
+            percent,
+            charging: None,
+        }),
+        text: String::new(),
+    }
 }

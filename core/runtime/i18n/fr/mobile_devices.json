@@ -1,0 +1,14 @@
+{
+  "mobile_devices.tools": "Diagnostic",
+  "mobile_devices.storage": "Stockage des paramètres",
+  "mobile_devices.partial": "Seules certaines modifications ont été confirmées. Vérifiez les valeurs actuelles.",
+  "mobile_devices.busy": "Un autre téléphone effectue un diagnostic.",
+  "mobile_devices.stop": "Arrêter le test",
+  "mobile_devices.ack": "Je comprends les conséquences de cette modification",
+  "mobile_devices.audio_routes": "Entrées et canaux audio",
+  "mobile_devices.order": "Ordre des couleurs",
+  "mobile_devices.budget": "Limite totale de LED",
+  "mobile_devices.active": "LED actives (laisser vide pour toutes)",
+  "mobile_devices.global_profiles": "Ce mode concerne tous les appareils de ce type. Autorisez ce téléphone à accéder à tous les appareils pour modifier les profils.",
+  "mobile_devices.disable_hint": "Activez le remplacement pour désactiver une touche ou un bouton."
+}

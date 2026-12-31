@@ -28,6 +28,7 @@ pub const INTEGRATION: Integration = Integration {
     devices: &DeviceKind::ALL,
     catalogue: Vec::new,
     detect: |_| Vec::new(),
+    controls: Some(|cx| hardware::controls(&INTEGRATION, HARDWARE, Vec::new, cx)),
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, HARDWARE, Vec::new, tab, Vec::new(), cx),
     rgb: Some(RgbSupport::Controller(HARDWARE)),
     input_profiles: false,

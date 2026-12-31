@@ -138,6 +138,8 @@ fn main() -> std::process::ExitCode {
         ),
     ]);
     #[cfg(windows)]
+    ngine_ui::integration_settings::register_idle(&[steelngine::IDLE]);
+    #[cfg(windows)]
     ngine_ui::macro_page::register(&[lifengine::MACROS, steelngine::MACROS]);
     #[cfg(windows)]
     ngine_ui::register_audio(

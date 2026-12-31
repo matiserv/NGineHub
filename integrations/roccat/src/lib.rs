@@ -51,6 +51,7 @@ pub const INTEGRATION: Integration = Integration {
             })
             .collect()
     },
+    controls: Some(|_| connected()),
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),

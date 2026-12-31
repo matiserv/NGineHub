@@ -290,6 +290,29 @@ impl Settings {
         Ok(settings)
     }
 
+    /// One compare-and-set for an entire phone draft. A concurrent change
+    /// elsewhere in the mapping file is preserved under the same lock.
+    #[cfg(windows)]
+    pub fn update_if_current(
+        part: Element,
+        key: &str,
+        expected: &Mapping,
+        edits: &[(Option<String>, Option<Order>)],
+    ) -> io::Result<bool> {
+        let path = Self::path()?;
+        std::fs::create_dir_all(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
+        let _guard = super::lock(&path)?;
+        let mut settings = Self::read(&path)?;
+        if settings.mapping(part, key) != *expected {
+            return Ok(false);
+        }
+        for (port, order) in edits {
+            settings.set(key, port.as_deref(), *order);
+        }
+        settings.save()?;
+        Ok(true)
+    }
+
     fn path() -> io::Result<PathBuf> {
         Ok(ngine_platform::data_dir()?.join(FILE))
     }

@@ -113,6 +113,10 @@ impl Sources {
         }
         state.frame.clone()
     }
+    pub(super) fn ready(&self) -> bool {
+        self.0.values().all(|state| state.lock().is_ok_and(|s| s.frame.is_some()))
+    }
+
     pub fn failed(&self, path: &str) -> bool {
         self.0
             .iter()

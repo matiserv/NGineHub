@@ -476,6 +476,17 @@ pub(crate) fn is_lit_here(entry: &Integration, inventory: &Inventory) -> bool {
         })
 }
 
+pub(crate) fn suspend(entry: &Integration, cx: &App) {
+    let Some(s) = cx.try_global::<Services>() else { return };
+    s.workers.borrow_mut().remove(entry.id);
+    s.controllers.borrow_mut().remove(entry.id);
+    s.kept.lock().unwrap().remove(entry.id);
+    s.direct.borrow_mut().retain(|_, device| device.integration != entry.id);
+    if let Some(RgbSupport::Controller(hardware)) = entry.rgb {
+        s.sessions.forget(hardware.family);
+    }
+}
+
 /// Przeładowanie jednej marki na życzenie. Zamyka jej uchwyty, szuka sprzętu od
 /// nowa i każe otwartej stronie jeszcze raz go odczytać. Ustawienia, szkice
 /// i pozostałe marki zostają bez zmian.
@@ -975,6 +986,7 @@ mod tests {
             description: || "",
             icon: crate::icons::Icon::Mouse,
             accent: 0,
+            controls: None,
             mount: |_, _, _| unreachable!(),
             background: None,
             isolated,

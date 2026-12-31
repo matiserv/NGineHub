@@ -98,6 +98,31 @@ impl Scenes {
         Ok(())
     }
 
+    /// Change the return scene while a temporary SDK frame is displayed.
+    /// The frame stays untouched, including when the game sends another one.
+    pub fn choose_after(&mut self, current: SyncProfile, next: SyncProfile) -> io::Result<()> {
+        self.choose_after_in(&ngine_platform::data_dir()?, current, next)
+    }
+    fn choose_after_in(
+        &mut self,
+        dir: &Path,
+        current: SyncProfile,
+        next: SyncProfile,
+    ) -> io::Result<()> {
+        let _lock = desk_lock(dir)?;
+        if self.temporary != Some(current)
+            || self.waiting.is_none()
+            || SyncProfile::read(&dir.join("desk.json"))? != current
+        {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let mut selected = self.clone();
+        selected.waiting = Some(next);
+        selected.write(&dir.join(FILE))?;
+        *self = selected;
+        Ok(())
+    }
+
     pub fn restore(&mut self) -> io::Result<bool> {
         self.restore_in(&ngine_platform::data_dir()?)
     }
@@ -189,6 +214,47 @@ impl Scenes {
         self.last_id = id;
         self.list.push(Scene { id, name, profile });
         Some(id)
+    }
+
+    /// Restore saved looks without replaying an SDK lease, enabling RGB
+    /// or reusing identifiers of looks created since the backup.
+    pub fn restore_library(&mut self, list: Vec<Scene>) -> io::Result<()> {
+        let path = Self::path()?;
+        let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let _lock = desk_lock(dir)?;
+        if Self::read(&path)? != *self {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let next = self.with_library(list, dir)?;
+        next.write(&path)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn with_library(&self, list: Vec<Scene>, dir: &Path) -> io::Result<Self> {
+        if list.len() > MAX_SCENES {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut next = self.clone();
+        for (i, scene) in list.iter().enumerate() {
+            if scene.id == 0
+                || scene.id == u32::MAX
+                || scene.name.trim().is_empty()
+                || scene.name.chars().count() > MAX_NAME
+                || list[..i]
+                    .iter()
+                    .any(|other| other.id == scene.id || other.name == scene.name)
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            scene.profile.validate()?;
+            if !scene.profile.files(dir).iter().all(|f| f.is_file()) {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            next.last_id = next.last_id.max(scene.id);
+        }
+        next.list = list;
+        Ok(next)
     }
 
     pub fn find(&self, id: u32) -> Option<&Scene> {
@@ -292,5 +358,43 @@ mod tests {
         assert_eq!(Scenes::read(&path).unwrap(), scenes);
         std::fs::write(&path, "{").unwrap();
         assert!(Scenes::read(&path).is_err());
+    }
+
+    #[test]
+    fn chosen_scene_survives_more_temporary_frames_without_interrupting_a_game() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let path = dir.join("desk.json");
+        let mut scenes = Scenes::default();
+        let (original, first, second, selected) = (look(0.1), look(0.2), look(0.4), look(0.7));
+        original.save_in(dir).unwrap();
+        scenes.change_in(dir, original, first, true).unwrap();
+        scenes.choose_after_in(dir, first, selected).unwrap();
+        assert_eq!(SyncProfile::read(&path).unwrap(), first);
+        scenes.change_in(dir, first, second, true).unwrap();
+        assert!(scenes.choose_after_in(dir, first, original).is_err());
+        let mut restart = Scenes::read(&dir.join(FILE)).unwrap();
+        assert!(restart.restore_in(dir).unwrap());
+        assert_eq!(SyncProfile::read(&path).unwrap(), selected);
+    }
+
+    #[test]
+    fn restoring_library_protects_live_leases_and_does_not_recycle_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut scenes = Scenes::default();
+        scenes.keep("Old", look(0.1)).unwrap();
+        let original = scenes.list.clone();
+        let created = scenes.keep("New", look(0.5)).unwrap();
+        scenes.waiting = Some(look(0.3));
+        scenes.temporary = Some(look(0.2));
+        let mut next = scenes.with_library(original.clone(), dir.path()).unwrap();
+        assert_eq!(next.waiting, scenes.waiting);
+        assert_eq!(next.temporary, scenes.temporary);
+        assert!(next.keep("Later", look(0.9)).unwrap() > created);
+        assert!(
+            scenes
+                .with_library([original.clone(), original].concat(), dir.path())
+                .is_err()
+        );
     }
 }

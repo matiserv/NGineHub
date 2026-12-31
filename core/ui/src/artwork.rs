@@ -70,7 +70,7 @@ pub struct Artwork {
     kind: DeviceKind,
     models: &'static [&'static str],
     size: (f32, f32),
-    picture: Picture,
+    pub(crate) picture: Picture,
     buttons: &'static [(MouseButton, Place)],
     zones: &'static [(LightZone, Place)],
     studio_zones: bool,
@@ -490,6 +490,24 @@ pub(crate) fn thumbnail_for(
         .into_any_element()
 }
 
+/// Identical key geometry in the desktop thumbnail and mobile raster.
+pub(crate) fn cap_areas(
+    keys: Keys,
+    caps: &[key_layout::Cap],
+    width: f32,
+    height: f32,
+) -> impl Iterator<Item = [f32; 4]> {
+    let unit = width * keys.width / keys.columns;
+    caps.iter().map(move |key| {
+        [
+            keys.x * width + (key.x - key.width / 2.) * unit,
+            keys.y * height + f32::from(key.row) * unit,
+            (key.width - 0.14) * unit,
+            (key.height - 0.14) * unit,
+        ]
+    })
+}
+
 /// Same kapturki, bez liter i klikania.
 fn small_keys(
     keys: Keys,
@@ -503,14 +521,9 @@ fn small_keys(
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            for key in caps {
-                let left = keys.x * width + (key.x - key.width / 2.) * unit;
-                let top = keys.y * height + f32::from(key.row) * unit;
+            for [left, top, w, h] in cap_areas(keys, &caps, width, height) {
                 let corner = point(bounds.origin.x + px(left), bounds.origin.y + px(top));
-                let area = size(
-                    px((key.width - 0.14) * unit),
-                    px((key.height - 0.14) * unit),
-                );
+                let area = size(px(w), px(h));
                 window.paint_quad(
                     fill(Bounds::new(corner, area), colour).corner_radii(px(unit * 0.12)),
                 );

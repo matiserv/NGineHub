@@ -116,6 +116,11 @@ pub use ngine_core::oled::Panel;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
     Config(Box<Config>),
+    /// Change a single lighting setting only if the previous value still matches.
+    LightsSleep {
+        before: u16,
+        minutes: u16,
+    },
     /// AudioNGine requests the physical ChatMix dial only while it is selected.
     MonitorDial,
     SelectMouse(String),
@@ -149,6 +154,7 @@ pub enum Update {
     Live(Box<Live>),
     /// Odpowiedź tylko dla tego, kto pytał.
     Device(Result<Reading, ngine_core::device::Error>),
+    LightsSleep(Result<(), ngine_core::device::Error>),
 }
 
 pub const AUDIO_STARTUP: ngine_core::startup::Startup =

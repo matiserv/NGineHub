@@ -3,6 +3,7 @@
 mod background;
 mod games;
 mod library;
+pub(crate) use library::date;
 mod overlay;
 mod performance;
 mod player;

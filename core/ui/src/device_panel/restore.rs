@@ -213,7 +213,7 @@ pub(super) fn bring_back(
 }
 
 /// Punkt przywracania zestawiony z tym, co jest teraz w urządzeniu.
-pub(super) struct Earlier {
+pub(crate) struct Earlier {
     pub at: u64,
     pub wanted: Settings,
     pub changed: Vec<Setting>,
@@ -221,7 +221,7 @@ pub(super) struct Earlier {
 }
 
 /// Pomija punkty innego profilu i takie, które niczego by nie zmieniły.
-pub(super) fn earlier(
+pub(crate) fn earlier(
     points: &[Point],
     now: &Settings,
     connection: &dyn Connection,
@@ -363,7 +363,7 @@ impl Talk {
 }
 
 /// Kilka pierwszych nazw i liczba pozostałych.
-pub(super) fn listed(names: impl ExactSizeIterator<Item = String>, most: usize) -> String {
+pub(crate) fn listed(names: impl ExactSizeIterator<Item = String>, most: usize) -> String {
     listed_by(", ", names, most)
 }
 
@@ -401,7 +401,7 @@ pub(super) fn brief(
 }
 
 /// Czas od zapisu nie wymaga znajomości strefy czasowej.
-pub(super) fn ago(at: u64) -> String {
+pub(crate) fn ago(at: u64) -> String {
     let now = ngine_core::trace::now() / 1_000_000;
     let minutes = now.saturating_sub(at) / 60;
     match (minutes, minutes / 60) {

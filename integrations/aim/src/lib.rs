@@ -40,6 +40,7 @@ pub const INTEGRATION: Integration = Integration {
             .map(Recognised::detected)
             .collect()
     },
+    controls: Some(|_| connected()),
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: None,

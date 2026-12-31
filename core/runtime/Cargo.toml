@@ -30,6 +30,15 @@ memmap2 = "0.9"
 ngine-usbmon = { path = "../usbmon" }
 
 [target.'cfg(windows)'.dependencies]
+async-channel.workspace = true
+base64 = "0.23"
+httparse = "1"
+if-addrs = "0.15"
+qrcodegen = "1.8"
+rcgen = { version = "0.14.8", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+subtle = "2"
+zeroize = "1"
 windows-core.workspace = true
 rustfft = "6"
 hidapi.workspace = true

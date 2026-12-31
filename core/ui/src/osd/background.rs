@@ -28,13 +28,13 @@ enum Message {
 }
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
-pub(super) struct Health {
+pub(crate) struct Health {
     pub keys: [bool; 2],
     pub unavailable: bool,
     pub failed: bool,
 }
 
-pub(super) struct Runtime {
+pub(crate) struct Runtime {
     pub settings: Settings,
     pub broken: bool,
     pub health: Health,
@@ -95,7 +95,7 @@ pub(crate) fn start(cx: &mut App) {
     .detach();
 }
 
-pub(super) fn configure(cx: &App) {
+pub(crate) fn configure(cx: &App) {
     let rt = cx.global::<Runtime>();
     *rt.claim.lock().unwrap() = None;
     let _ = rt

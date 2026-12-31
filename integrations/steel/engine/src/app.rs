@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use ngine_core::audio_tools::remote as audio_editor;
 use ngine_core::device::{Error, Setting, Storage};
 use ngine_core::layout::Element;
 use ngine_core::lights::{self as shared_lights, Look, key as lights_key};
@@ -43,6 +44,7 @@ mod osd;
 pub enum Event {
     Audio(u64, Report),
     ChatMix(crate::chatmix::Query),
+    AudioEditor(audio_editor::Query),
     Station(station::Event),
     Headset(headset::Event),
     Keyboard(Present),
@@ -61,6 +63,7 @@ pub enum Event {
     Panel(Command),
     /// Pytanie o ustawienia urządzenia i kolejka tego, kto je zadał.
     Ask(Request, SyncSender<Update>),
+    LightsSleep(u16, u16, SyncSender<Update>),
     Answered(Box<Answer>),
     Seen(Box<Snapshot>),
     Keys(Signal),
@@ -364,10 +367,14 @@ fn follow_default(config: &mut Config, outputs: &[Device], id: String) -> bool {
 pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: tray::Handle) {
     wasapi::init_thread();
     listen(server, events.clone());
-    if crate::audio() && !steelngine_core::ipc::is_apart() {
+    let _audio_editor = if crate::audio() && !steelngine_core::ipc::is_apart() {
         crate::recovery::restore();
         crate::chatmix::listen(events.clone());
-    }
+        let queue = events.clone();
+        audio_editor::listen(move |query| queue.send(Event::AudioEditor(query)).is_ok()).ok()
+    } else {
+        None
+    };
     let mut app = App::new(events, tray);
     if !crate::audio() && !steelngine_core::ipc::is_apart() {
         let games = Arc::downgrade(&app.games);
@@ -429,6 +436,9 @@ fn listen(server: Server, events: Sender<Event>) {
                         }
                         Command::MonitorDial => continue,
                         Command::Device(request) => Event::Ask(request, queue.clone()),
+                        Command::LightsSleep { before, minutes } => {
+                            Event::LightsSleep(before, minutes, queue.clone())
+                        }
                         command => Event::Panel(command),
                     };
                     if events.send(event).is_err() {
@@ -442,6 +452,27 @@ fn listen(server: Server, events: Sender<Event>) {
             });
         }
     });
+}
+
+/// The engine is the sole writer. Compare against the live config so a
+/// concurrent desktop edit cannot be overwritten by a stale mobile card.
+fn store_idle(
+    config: &mut Config,
+    path: &std::path::Path,
+    before: u16,
+    minutes: u16,
+) -> Result<(), Error> {
+    if config.lights_sleep != before {
+        return Err(Error::ChangedMeanwhile);
+    }
+    if minutes > shared_lights::MAX_IDLE_MINUTES {
+        return Err(Error::UnexpectedReply);
+    }
+    let mut next = config.clone();
+    next.lights_sleep = minutes;
+    next.save(path).map_err(|_| Error::NotConfirmed)?;
+    *config = next;
+    Ok(())
 }
 
 /// Pierwsze uruchomienie: ustawienia z Sonara i urządzenia, które widać.
@@ -802,7 +833,37 @@ impl App {
             }
             Event::Panel(command) => self.command(command),
             Event::Ask(request, panel) => self.ask(request, panel),
+            Event::LightsSleep(before, minutes, panel) => {
+                let result = if crate::audio() {
+                    Err(Error::Unavailable)
+                } else {
+                    store_idle(&mut self.config, &self.path, before, minutes)
+                };
+                if result.is_ok() {
+                    self.save_at = None;
+                    self.apply();
+                    self.broadcast(Update::Config(Box::new(self.config.clone())));
+                }
+                let _ = panel.try_send(Update::LightsSleep(result));
+            }
             Event::Answered(answer) => self.answered(*answer),
+            Event::AudioEditor(query) => {
+                let presets = steelngine_core::eq::ready_made();
+                let cables = steelngine_core::cable::find(&self.state.outputs, &self.state.inputs);
+                let editor = self.config.audio_enabled.then_some(audio_editor::Editor {
+                    channels: &mut self.config.channels,
+                    mic: &mut self.config.mic,
+                    presets: &presets,
+                    custom: &mut self.config.presets,
+                    programs: &self.state.programs,
+                    outputs: &self.state.outputs,
+                    inputs: &self.state.inputs,
+                    cables: &cables,
+                });
+                if query.execute(editor) {
+                    self.config_changed_here();
+                }
+            }
             Event::ChatMix(query) => {
                 let before = self.config.channels.balance;
                 let reply = query.execute(&mut self.config, self.hardware_mix, &mut self.sdk_mix);
@@ -1094,7 +1155,7 @@ impl App {
                 self.apply();
             }
             // Takie pytania oddziela już wątek połączenia.
-            Command::Device(_) | Command::MonitorDial => {}
+            Command::Device(_) | Command::MonitorDial | Command::LightsSleep { .. } => {}
             Command::ImportSonar => {
                 if sonar::import(&sonar::database(), &mut self.config).is_ok() {
                     self.config_changed_here();
@@ -2020,6 +2081,35 @@ fn temporary_setup(
 mod tests {
     use super::*;
     use steelngine_core::config::GameProfile;
+
+    #[test]
+    fn idle_update_is_atomic_and_does_not_replace_other_engine_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("test.json");
+        let mut config = Config::default();
+        config.channels.balance = 12;
+        config.lights_sleep = 3;
+        assert_eq!(
+            store_idle(&mut config, &file, 2, 4),
+            Err(Error::ChangedMeanwhile)
+        );
+        assert_eq!(
+            store_idle(&mut config, &file, 3, 61),
+            Err(Error::UnexpectedReply)
+        );
+        assert!(!file.exists());
+        assert_eq!(
+            store_idle(&mut config, &dir.path().join("missing/test.json"), 3, 30),
+            Err(Error::NotConfirmed)
+        );
+        assert_eq!(config.lights_sleep, 3);
+        store_idle(&mut config, &file, 3, 60).unwrap();
+        let saved = Config::load(&file).unwrap();
+        assert_eq!(saved.lights_sleep, 60);
+        assert_eq!(saved.channels.balance, 12);
+        store_idle(&mut config, &file, 60, 0).unwrap();
+        assert_eq!(config.lights_sleep, 0);
+    }
 
     #[test]
     fn multimedia_role_follows_only_when_requested_and_preserves_mix() {

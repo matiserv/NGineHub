@@ -30,7 +30,7 @@ pub(super) fn clock(ms: u64) -> String {
     format!("{:02}:{:02}", sec / 60, sec % 60)
 }
 
-pub(super) fn date(ms: u64) -> String {
+pub(crate) fn date(ms: u64) -> String {
     platform::local_time(ms).map_or_else(
         || "—".to_string(),
         |[y, m, d, h, min]| format!("{y:04}-{m:02}-{d:02} · {h:02}:{min:02}"),

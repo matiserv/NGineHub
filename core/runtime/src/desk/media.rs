@@ -154,6 +154,13 @@ impl Clip {
         sync::replace(&Self::path(dir, id), &bytes)
     }
 
+    /// The editor needs the frame count even while another effect is selected.
+    /// Each saved frame has a fixed-size delay and pixel payload.
+    pub fn animated(id: u64) -> io::Result<bool> {
+        let bytes = std::fs::metadata(Self::path(&sync::path("")?, id))?.len();
+        Ok(bytes > FRAME_BYTES as u64)
+    }
+
     pub fn load(id: u64) -> io::Result<Self> {
         Self::read(std::fs::File::open(Self::path(&sync::path("")?, id))?)
     }

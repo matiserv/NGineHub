@@ -102,6 +102,7 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Wheel,
     accent: ngine_core::badge::Badge::Life.accent(),
     description: || ngine_core::t!("life.info.subtitle"),
+    controls: None,
     mount: |tab, _, cx| driving::mount::<provider::Driver>(tab, cx),
     startup: Some(lifengine_core::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Engine(link::ensure_lights)),

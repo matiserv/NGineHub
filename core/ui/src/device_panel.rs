@@ -32,7 +32,7 @@ mod light;
 mod macros;
 mod pad;
 mod recovery;
-mod restore;
+pub(crate) mod restore;
 mod view;
 
 pub(crate) use cache::cached_profiles;

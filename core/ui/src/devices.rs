@@ -541,6 +541,7 @@ pub(crate) mod tests {
         description: || "",
         icon: crate::icons::Icon::Grid,
         accent: 0,
+        controls: None,
         mount: |_, _, _| unreachable!(),
         detect: |_| Vec::new(),
         catalogue: Vec::new,

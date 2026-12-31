@@ -20,14 +20,18 @@ use ngine_core::{
 use std::time::{Duration, Instant};
 
 mod about;
-mod alerts;
+pub(crate) mod alerts;
 mod autosave;
 mod channels;
+#[cfg(windows)]
+pub(crate) use channels::remote as mobile_ports;
 pub(crate) const CHANNELS: &str = "Strefy i wyjścia RGB";
 pub(crate) mod diagnostics;
 mod library;
-mod media;
+pub(crate) mod media;
 mod outputs;
+#[cfg(windows)]
+mod phones;
 mod programs;
 pub(crate) use programs::access_name;
 mod route;
@@ -43,6 +47,8 @@ enum Tab {
     Alerts,
     /// Tylko w hubie: dostęp innych programów.
     Programs,
+    #[cfg(windows)]
+    Phones,
     /// Ustawienia marki, numer z listy integracji.
     Brand(usize),
     About,
@@ -71,6 +77,8 @@ pub(crate) struct Settings {
     /// Rozwinięta reguła powiadomień.
     rule: Option<u32>,
     program: programs::NewProgram,
+    #[cfg(windows)]
+    phone: phones::Editor,
     /// Nazwa wpisana dla zapisywanego wyglądu.
     scene: String,
     license: Option<about::License>,
@@ -138,6 +146,8 @@ pub(crate) fn mount(
             brand: None,
             rule: None,
             program: Default::default(),
+            #[cfg(windows)]
+            phone: Default::default(),
             scene: String::new(),
             editor: Editor::Effects,
             media: Default::default(),
@@ -350,6 +360,8 @@ impl Settings {
         tabs.push((Tab::Channels, CHANNELS, Icon::Lamp, ""));
         if crate::in_hub(cx) {
             tabs.push((Tab::Alerts, "Baterie", Icon::Battery, ""));
+            #[cfg(windows)]
+            tabs.push((Tab::Phones, "NgineApp", Icon::External, ""));
             tabs.push((Tab::Programs, "Programy", Icon::External, ""));
         }
         for (n, entry) in self.entries.iter().enumerate() {
@@ -367,6 +379,12 @@ impl Settings {
                 Tab::Brand(n) => view.entries[n].settings.map(|mount| mount(cx).0),
                 _ => None,
             };
+            #[cfg(windows)]
+            if tab == Tab::Phones {
+                view.open_phones(cx);
+            } else if view.tab == Tab::Phones {
+                view.close_phones(cx);
+            }
             view.tab = tab;
             view.program = Default::default();
             view.notice = None;
@@ -393,6 +411,13 @@ impl Settings {
                     .when_some(self.notice, |page, text| page.child(warning(text)));
                 panel_layout(tabs, "settings-alerts", content)
             }
+            #[cfg(windows)]
+            Tab::Phones => panel_layout(
+                tabs,
+                "settings-phones",
+                self.phones(cx)
+                    .when_some(self.notice, |page, text| page.child(warning(text))),
+            ),
             Tab::Programs => {
                 let content = self
                     .programs(cx)

@@ -1,0 +1,21 @@
+{
+  "mobile_system.csv_pc": "CSV am PC auswählen",
+  "mobile_system.exe_pc": "Spiel vom PC hinzufügen",
+  "mobile_system.install": "Installation am PC bestätigen",
+  "mobile_system.session": "In dieser Hub-Sitzung aktiv",
+  "mobile_system.settings": "Einstellungen am PC öffnen",
+  "mobile_system.backup": "Sicherung der Einstellungen am PC",
+  "mobile_system.create": "Einstellungen sichern",
+  "mobile_system.restore": "Gesicherte Einstellungen wiederherstellen",
+  "mobile_system.grants": "Berechtigungen dieses Telefons",
+  "mobile_system.external": "Berechtigungen für Erweiterungen am PC",
+  "mobile_system.configure": "Am PC einrichten",
+  "mobile_system.stop_game": "Spieltonaufnahme deaktivieren",
+  "mobile_system.stop_mic": "Mikrofonaufnahme deaktivieren",
+  "mobile_system.stop_discord": "Discord-Aufnahme deaktivieren",
+  "mobile_system.startup": "Autostart von Hub und Integrationen",
+  "mobile_system.modules": "Integrationseinstellungen",
+  "mobile_system.record": "Aufnahmeregeln",
+  "mobile_system.device": "Bildschirmeinstellungen",
+  "mobile_system.profile": "Gespeicherte RGB-Szenen"
+}

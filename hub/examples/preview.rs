@@ -44,6 +44,7 @@ fn sample(entry: Integration) -> Integration {
         settings: None,
         // Baterie też czyta się z prawdziwych urządzeń.
         batteries: None,
+        controls: None,
         mount: page,
         ..entry
     }

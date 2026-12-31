@@ -3,12 +3,12 @@ use std::sync::{Arc, Mutex, mpsc};
 mod export;
 
 enum Request {
-    Configure(Config),
+    Configure(Config, Option<(Config, mpsc::SyncSender<Option<bool>>)>),
     Pause(bool),
     Mute(bool),
     Mark,
     Pin(String, bool),
-    Delete(String),
+    Delete(String, bool),
     Export(String, Edit),
     Refresh,
 }
@@ -55,7 +55,16 @@ impl Controller {
         true
     }
     pub fn configure(&self, config: Config) {
-        let _ = self.tx.send(Request::Configure(config));
+        let _ = self.tx.send(Request::Configure(config, None));
+    }
+    /// Serialize external edits with the existing controller and desktop saves.
+    /// Some(false) reports a stale base, None an unconfirmed save.
+    pub fn compare_config(&self, before: Config, next: Config) -> Option<bool> {
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.tx
+            .send(Request::Configure(next, Some((before, tx))))
+            .ok()?;
+        rx.recv_timeout(Duration::from_secs(3)).ok()?
     }
     pub fn pause(&self, paused: bool) {
         let _ = self.tx.send(Request::Pause(paused));
@@ -70,7 +79,10 @@ impl Controller {
         let _ = self.tx.send(Request::Pin(id.into(), pinned));
     }
     pub fn delete(&self, id: &str) {
-        let _ = self.tx.send(Request::Delete(id.into()));
+        let _ = self.tx.send(Request::Delete(id.into(), true));
+    }
+    pub fn delete_unpinned(&self, id: &str) {
+        let _ = self.tx.send(Request::Delete(id.into(), false));
     }
     pub fn refresh(&self) {
         let _ = self.tx.send(Request::Refresh);
@@ -455,7 +467,7 @@ fn supervise(
             Ok(request) => {
                 let keep_error = matches!(
                     request,
-                    Request::Refresh | Request::Pin(..) | Request::Delete(_)
+                    Request::Refresh | Request::Pin(..) | Request::Delete(..)
                 ) && !matches!(view.error, Some(Failure::Library | Failure::Full));
                 let result = match request {
                     Request::Export(id, edit) => {
@@ -481,32 +493,44 @@ fn supervise(
                         }
                         Ok(())
                     }
-                    Request::Configure(config) => library::configure(&root, &config).map(|_| {
-                        if let Some((game, _)) = &view.performance
-                            && !config.games.contains(game)
+                    Request::Configure(config, guard) => {
+                        if let Some((before, reply)) = &guard
+                            && before != &view.config
                         {
-                            view.performance = None;
+                            let _ = reply.try_send(Some(false));
+                            continue;
                         }
-                        if let Some(active) = &mut recording
-                            && !config.games.contains(&active.game)
-                        {
-                            active.stop(false);
+                        let result = library::configure(&root, &config).map(|_| {
+                            if let Some((game, _)) = &view.performance
+                                && !config.games.contains(game)
+                            {
+                                view.performance = None;
+                            }
+                            if let Some(active) = &mut recording
+                                && !config.games.contains(&active.game)
+                            {
+                                active.stop(false);
+                            }
+                            if config.fkey != view.config.fkey {
+                                shortcut = None
+                            }
+                            register_at = Instant::now();
+                            view.config = config;
+                            blocked = None;
+                        });
+                        if let Some((_, reply)) = guard {
+                            let _ = reply.try_send(result.is_ok().then_some(true));
                         }
-                        if config.fkey != view.config.fkey {
-                            shortcut = None
-                        }
-                        register_at = Instant::now();
-                        view.config = config;
-                        blocked = None;
-                    }),
+                        result
+                    }
                     Request::Pin(id, pin) => {
                         library::pin(&root, &id, pin).and_then(|_| refresh(&mut view, &root))
                     }
-                    Request::Delete(id) => {
+                    Request::Delete(id, allow_pinned) => {
                         if progress.lock().unwrap().source.as_ref() == Some(&id) {
                             Err(Failure::Busy)
                         } else {
-                            library::delete(&root, &id).and_then(|_| refresh(&mut view, &root))
+                            library::delete_if(&root, &id, allow_pinned).and_then(|_| refresh(&mut view, &root))
                         }
                     }
                     Request::Refresh => refresh(&mut view, &root),

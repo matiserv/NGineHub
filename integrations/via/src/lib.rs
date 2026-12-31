@@ -40,6 +40,7 @@ pub const INTEGRATION: Integration = Integration {
     description: || t!("via.summary"),
     devices: &[DeviceKind::Keyboard],
     detect: |scan| keyboards(scan).iter().map(Found::detected).collect(),
+    controls: Some(|_| connected().into_iter().map(|p|p.device).collect()),
     mount: |tab, _, cx| service::probe_panel(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),

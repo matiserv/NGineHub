@@ -216,7 +216,7 @@ impl SyncProfile {
         !matches!(self.mode, SyncMode::Image | SyncMode::Script(_)) && self.validate().is_ok()
     }
 
-    pub(super) fn validate(&self) -> io::Result<()> {
+    pub(crate) fn validate(&self) -> io::Result<()> {
         if let SyncMode::Effect(effect) = self.mode
             && SyncMode::from_effect(effect) != Some(self.mode)
         {

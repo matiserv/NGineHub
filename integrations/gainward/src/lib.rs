@@ -23,6 +23,7 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Bars,
     accent: ngine_core::badge::Badge::Gain.accent(),
     description: || t!("hub.gain.summary"),
+    controls: Some(|cx| hardware::controls(&INTEGRATION, DEVICES, Vec::new, cx)),
     mount: |tab, _, cx| {
         let editors = ngine_ui::extras::switches(label::switches(), cx)
             .into_iter()

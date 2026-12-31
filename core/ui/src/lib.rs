@@ -34,6 +34,8 @@ mod moments;
 mod motion;
 #[cfg(windows)]
 mod osd;
+#[cfg(windows)]
+pub(crate) mod mobile;
 /// False until the user opens a device of a sleeping logon integration.
 /// Passive inventory queries may still report that device.
 pub use login::allows as integration_active;

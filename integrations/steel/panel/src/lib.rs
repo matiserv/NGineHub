@@ -42,6 +42,19 @@ use ngine_ui::{DetectedDevice, DeviceKind, Integration, icons};
 use steelngine_core::keyboards::Model;
 use steelngine_core::{catalog, gadgets, headsets, keyboards, lamps, mice, nova};
 
+pub const IDLE: ngine_ui::integration_settings::IdleProvider =
+    ngine_ui::integration_settings::IdleProvider {
+        integration: &INTEGRATION,
+        read: || {
+            use steelngine_core::config::Config;
+            read_config::<Config>(&Config::path())
+                .ok()
+                .flatten()
+                .map(|config| config.lights_sleep)
+        },
+        write: device::set_idle,
+    };
+
 pub const GAME_PROFILES: Source = Source {
     id: INTEGRATION.id,
     kind: DeviceKind::Mouse,
@@ -138,6 +151,7 @@ pub static AUDIO: Integration = Integration {
     icon: Icon::Volume,
     accent: ngine_core::badge::Badge::Microphone.accent(),
     description: || ngine_core::t!("steel.audio.hint"),
+    controls: None,
     mount: |_, nav, cx| ngine_ui::audio_page(std::slice::from_ref(&AUDIO), nav, cx),
     startup: Some(steelngine_core::AUDIO_STARTUP),
     devices: &[],
@@ -188,6 +202,7 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Headphones,
     accent: ngine_core::badge::Badge::Steel.accent(),
     description: || ngine_core::t!("hub.steel.summary"),
+    controls: Some(|_| device::connected()),
     mount: |tab, _, cx| panel::mount(tab, cx),
     startup: Some(steelngine_core::STARTUP),
     devices: &[

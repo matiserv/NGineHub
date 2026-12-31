@@ -1,0 +1,14 @@
+{
+  "mobile_devices.tools": "Diagnose",
+  "mobile_devices.storage": "Speicherort",
+  "mobile_devices.partial": "Nur ein Teil der Änderungen wurde bestätigt. Prüfe die aktuellen Werte.",
+  "mobile_devices.busy": "Auf einem anderen Telefon läuft eine Diagnose.",
+  "mobile_devices.stop": "Test beenden",
+  "mobile_devices.ack": "Ich verstehe die Auswirkungen dieser Änderung",
+  "mobile_devices.audio_routes": "Audioeingänge und Kanäle",
+  "mobile_devices.order": "Farbreihenfolge",
+  "mobile_devices.budget": "Gesamtzahl der LEDs",
+  "mobile_devices.active": "Aktive LEDs (leer für alle)",
+  "mobile_devices.global_profiles": "Dieser Modus gilt für alle Geräte dieses Typs. Erlaube dem Telefon den Zugriff auf alle Geräte, um Profile zu bearbeiten.",
+  "mobile_devices.disable_hint": "Aktiviere das Ersetzen, um eine Taste zu deaktivieren."
+}

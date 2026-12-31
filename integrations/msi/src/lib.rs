@@ -44,6 +44,7 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Strip,
     ],
     detect: detect::connected,
+    controls: Some(|cx| hardware::controls(&INTEGRATION, DEVICES, own, cx)),
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, own, tab, Vec::new(), cx),
     startup: None,
     rgb: Some(RgbSupport::Controller(DEVICES)),

@@ -315,6 +315,15 @@ impl Home {
 
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A phone can send an already checked release to the dashboard. The
+        // PC user still has to press the same verified installer button.
+        #[cfg(windows)]
+        if !self.isolated && !matches!(self.update, crate::home::Updates::Downloading)
+            && cx.has_global::<crate::home::PendingUpdate>()
+        {
+            let request = cx.remove_global::<crate::home::PendingUpdate>();
+            self.update = crate::home::Updates::Result(Ok(crate::update::Status::Available(request.0)));
+        }
         self.monitor(cx);
         self.animate(window, cx);
         let items = device_items(cx);

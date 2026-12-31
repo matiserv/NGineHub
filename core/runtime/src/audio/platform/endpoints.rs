@@ -21,6 +21,13 @@ pub struct Target {
     pub container: Option<GUID>,
 }
 
+impl Target {
+    /// Opaque Windows identity for local equality checks, never a caption.
+    pub fn endpoint_id(&self) -> &str {
+        &self.id
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
     pub endpoint: Target,
@@ -37,6 +44,7 @@ pub struct Level {
 #[derive(Clone, Copy)]
 pub enum Change {
     Adjust(i8),
+    Volume(u8),
     Monitor(Monitor, Control),
     Mute(bool),
     Default,
@@ -101,6 +109,30 @@ fn scalar(current: f32, points: i8) -> f32 {
 
 /// Read the meter only. No capture stream or samples are requested.
 pub fn query(change: Option<(Target, Change)>, inspect: Option<&Target>) -> io::Result<Vec<Level>> {
+    query_checked(change, inspect, None, || true)
+}
+
+/// Re-check an endpoint snapshot and the caller's lease at the actual write.
+/// A pending edit must not follow an endpoint or default-role change.
+pub fn apply_if(
+    before: &Level,
+    change: Change,
+    active: impl Fn() -> bool,
+) -> io::Result<Vec<Level>> {
+    query_checked(
+        Some((before.endpoint.clone(), change)),
+        None,
+        Some(before),
+        active,
+    )
+}
+
+fn query_checked(
+    change: Option<(Target, Change)>,
+    inspect: Option<&Target>,
+    expected: Option<&Level>,
+    active: impl Fn() -> bool,
+) -> io::Result<Vec<Level>> {
     let _apartment = Apartment::enter()?;
     let devices = enumerator()?;
     let mut list = Vec::new();
@@ -132,6 +164,22 @@ pub fn query(change: Option<(Target, Change)>, inspect: Option<&Target>) -> io::
                     && *target == endpoint
                     && !applied
                 {
+                    if let Some(previous) = expected {
+                        let volume = level
+                            .GetMasterVolumeLevelScalar()
+                            .map_err(io::Error::other)?;
+                        let muted = level.GetMute().map_err(io::Error::other)?.as_bool();
+                        if previous.volume != volume
+                            || previous.muted != muted
+                            || previous.default != (main.as_ref() == Some(&target.id))
+                            || previous.chat != (chat.as_ref() == Some(&target.id))
+                        {
+                            return Err(io::ErrorKind::AlreadyExists.into());
+                        }
+                    }
+                    if !active() {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
                     match action {
                         Change::Monitor(previous, action) => {
                             if input
@@ -144,11 +192,25 @@ pub fn query(change: Option<(Target, Change)>, inspect: Option<&Target>) -> io::
                             Ok(())
                         }
                         Change::Mute(mute) => level.SetMute(*mute, std::ptr::null()),
+                        Change::Volume(value) => {
+                            if *value > 100 {
+                                return Err(io::ErrorKind::InvalidInput.into());
+                            }
+                            level.SetMasterVolumeLevelScalar(
+                                f32::from(*value) / 100.,
+                                std::ptr::null(),
+                            )
+                        }
                         Change::Adjust(step) => level.GetMasterVolumeLevelScalar().and_then(|v| {
                             level.SetMasterVolumeLevelScalar(scalar(v, *step), std::ptr::null())
                         }),
-                        Change::Default => set_default(&target.id, eConsole)
-                            .and_then(|_| set_default(&target.id, eMultimedia)),
+                        Change::Default => {
+                            set_default(&target.id, eConsole).map_err(io::Error::other)?;
+                            if !active() {
+                                return Err(io::Error::other("partial default audio update"));
+                            }
+                            set_default(&target.id, eMultimedia)
+                        }
                         Change::Communications => set_default(&target.id, eCommunications),
                     }
                     .map_err(io::Error::other)?;
@@ -206,6 +268,21 @@ pub fn query(change: Option<(Target, Change)>, inspect: Option<&Target>) -> io::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "read-only check against live Windows endpoints"]
+    fn rejected_lease_prevents_write() {
+        let levels = query(None, None).unwrap();
+        assert!(!levels.is_empty());
+        for level in levels {
+            let err = apply_if(&level, Change::Mute(level.muted), || false).unwrap_err();
+            assert!(matches!(
+                err.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::AlreadyExists
+            ));
+        }
+    }
+
     #[test]
     fn separate_flow_game_chat_and_duplicates() {
         let a = Target {

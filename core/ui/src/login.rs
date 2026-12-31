@@ -105,8 +105,23 @@ pub(crate) fn set(entry: &Integration, entries: &[Integration], on: bool, cx: &m
     } else {
         ids.remove(entry.id);
     }
+    set_shared(previous == Mode::Hub, ids, cx)
+}
+
+/// Update the host and every explicitly selected shared integration together.
+/// A restore must never briefly enable old selections hidden by a missing
+/// Windows Run entry, or leave the host pointing at a half-updated list.
+pub(crate) fn set_shared(hub: bool, ids: BTreeSet<String>, cx: &mut App) -> bool {
+    let previous = Mode::current();
+    let state = cx.global::<status::Status>();
+    if !state.outside || state.broken {
+        return false;
+    }
     let old = state.preferences.login_integrations.clone();
-    let next = Mode::desired(previous == Mode::Hub, &Some(ids.clone()));
+    let next = Mode::desired(hub, &Some(ids.clone()));
+    if old.as_ref() == Some(&ids) {
+        return next.register(previous).is_ok();
+    }
     if !status::edit(cx, |saved| saved.login_integrations = Some(ids)) {
         return false;
     }
@@ -121,6 +136,21 @@ static SLEEPING: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
 
 pub fn allows(id: &str) -> bool {
     !SLEEPING.read().unwrap().contains(&id)
+}
+
+/// Suspend this Hub's providers, without changing any logon selection or
+/// shutting down a standalone process that also owns the device.
+pub(crate) fn suspend(entry: &'static Integration, cx: &mut App) {
+    let mut blocked = SLEEPING.write().unwrap();
+    if blocked.contains(&entry.id) {
+        return;
+    }
+    blocked.push(entry.id);
+    drop(blocked);
+    crate::screens::stop_driver(entry.id);
+    crate::sync::suspend(entry, cx);
+    crate::Inventory::refresh(cx);
+    crate::device_panel::reload(cx);
 }
 
 pub(crate) fn wake(id: &str, cx: &mut App) {

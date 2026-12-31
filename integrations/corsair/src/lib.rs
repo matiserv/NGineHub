@@ -66,6 +66,7 @@ pub const INTEGRATION: Integration = Integration {
             })
             .collect()
     },
+    controls: Some(|_| connected()),
     mount: |tab, _, cx| {
         device_panel::mount_with(
             &INTEGRATION,

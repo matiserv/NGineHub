@@ -1,0 +1,21 @@
+{
+  "mobile_system.csv_pc": "Choose a CSV on the PC",
+  "mobile_system.exe_pc": "Add a game from the PC",
+  "mobile_system.install": "Confirm installation on the PC",
+  "mobile_system.session": "Active for this Hub session",
+  "mobile_system.settings": "Open settings on the PC",
+  "mobile_system.backup": "Settings backup on the PC",
+  "mobile_system.create": "Save a settings backup",
+  "mobile_system.restore": "Restore settings from backup",
+  "mobile_system.grants": "Permissions for this phone",
+  "mobile_system.external": "Manage extension permissions on the PC",
+  "mobile_system.configure": "Configure on the PC",
+  "mobile_system.stop_game": "Stop recording game audio",
+  "mobile_system.stop_mic": "Stop recording the microphone",
+  "mobile_system.stop_discord": "Stop recording Discord",
+  "mobile_system.startup": "Hub and integration startup",
+  "mobile_system.modules": "Integration settings",
+  "mobile_system.record": "Recording rules",
+  "mobile_system.device": "Screen settings",
+  "mobile_system.profile": "Saved RGB looks"
+}

@@ -39,6 +39,8 @@ pub mod lights;
 pub mod lit;
 pub mod live;
 pub mod mailbox;
+#[cfg(windows)]
+pub mod mobile;
 pub mod moment;
 #[cfg(windows)]
 pub mod moments;

@@ -31,6 +31,7 @@ pub const INTEGRATION: Integration = Integration {
     icon: Icon::Screen,
     accent: ngine_core::badge::Badge::Giga.accent(),
     description: || t!("hub.giga.summary"),
+    controls: Some(|cx| hardware::controls(&INTEGRATION, DEVICES, keyboards, cx)),
     mount: |tab, _, cx| hardware::mount(&INTEGRATION, DEVICES, keyboards, tab, Vec::new(), cx),
     startup: None,
     rgb: Some(ngine_ui::RgbSupport::Controller(DEVICES)),

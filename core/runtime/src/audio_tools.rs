@@ -3,6 +3,9 @@ use crate::equalizer::Equalizer;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[cfg(windows)]
+pub mod remote;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VolumeReview {
     pub legacy: std::collections::BTreeMap<String, f32>,
@@ -343,10 +346,27 @@ pub struct Cable {
 }
 
 /// Do czego służy kabel. Jeden kabel niesie jedną rzecz.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Use {
     Free,
     Game,
     Chat,
     Mic,
+}
+
+/// Every virtual cable can feed at most one route, in both the PC and phone
+/// editor. Assigning a new role releases the previous one in the same patch.
+pub fn assign_cable(channels: &mut Channels, mic: &mut Mic, entrance: &str, role: Use) {
+    let places = [
+        (&mut channels.game.device, Use::Game),
+        (&mut channels.chat.device, Use::Chat),
+        (&mut mic.output, Use::Mic),
+    ];
+    for (place, own) in places {
+        if own == role {
+            *place = Some(entrance.into());
+        } else if place.as_deref() == Some(entrance) {
+            *place = None;
+        }
+    }
 }

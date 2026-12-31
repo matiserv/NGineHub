@@ -1,0 +1,14 @@
+{
+  "mobile_devices.tools": "Diagnostics",
+  "mobile_devices.storage": "Settings storage",
+  "mobile_devices.partial": "Only some changes were confirmed. Check the current values.",
+  "mobile_devices.busy": "Another phone is running diagnostics.",
+  "mobile_devices.stop": "Stop test",
+  "mobile_devices.ack": "I understand what this change will do",
+  "mobile_devices.audio_routes": "Audio inputs and channels",
+  "mobile_devices.order": "Color order",
+  "mobile_devices.budget": "Total LED limit",
+  "mobile_devices.active": "Active LEDs (leave blank for all)",
+  "mobile_devices.global_profiles": "This mode affects all devices of this type. Allow this phone to access all devices to edit profiles.",
+  "mobile_devices.disable_hint": "Turn on replacement to disable a key or button."
+}

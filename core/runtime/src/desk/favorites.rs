@@ -10,7 +10,7 @@ use std::{
 const FILE: &str = "rgb-favorites.json";
 const MAX: usize = 256;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Favorites(Vec<SyncMode>);
 
 #[derive(Serialize, Deserialize)]
@@ -56,6 +56,27 @@ impl Favorites {
     /// a lista zostaje wtedy bez zmian.
     pub fn toggle(&mut self, mode: SyncMode) -> io::Result<()> {
         self.toggle_in(mode, &ngine_platform::data_dir()?)
+    }
+
+    /// Update one gallery without discarding favorites exclusive to other targets.
+    pub fn set_visible(&mut self, visible: &[SyncMode], selected: &[SyncMode]) -> io::Result<()> {
+        let mut next = self.clone();
+        next.0
+            .retain(|mode| !visible.contains(mode) || selected.contains(mode));
+        for mode in selected {
+            if !visible.contains(mode) {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            if !next.contains(*mode) {
+                next.0.push(*mode)
+            }
+        }
+        if next.0.len() > MAX {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        next.write(&ngine_platform::data_dir()?)?;
+        *self = next;
+        Ok(())
     }
 
     fn toggle_in(&mut self, mode: SyncMode, dir: &Path) -> io::Result<()> {

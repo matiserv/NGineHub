@@ -20,10 +20,12 @@ pub(super) enum Stage {
 }
 
 pub(super) struct Verification {
-    family: Family,
+    pub(super) family: Family,
     requested: Instant,
     expected: Vec<u32>,
-    persisted: bool,
+    pub(super) persisted: bool,
+    #[cfg(windows)]
+    pub(super) resized: bool,
     pub(super) timed_out: bool,
 }
 
@@ -34,6 +36,8 @@ impl Verification {
             requested: Instant::now(),
             expected,
             persisted,
+            #[cfg(windows)]
+            resized: persisted,
             timed_out: false,
         }
     }
@@ -65,7 +69,7 @@ enum Resize {
     Board(Arc<Session>, Family, Box<Digital>, SavedLengths, Vec<u32>),
 }
 
-struct Save {
+pub(super) struct Save {
     resize: Option<Resize>,
     profile: String,
     base: Arc<argb::Config>,
@@ -73,7 +77,7 @@ struct Save {
 }
 
 impl Save {
-    fn commit(self) -> Stage {
+    pub(super) fn commit(self) -> Stage {
         let mut result = match self.resize {
             Some(Resize::Strip(id, saved, next)) => match next.save_if_current(&id, saved) {
                 Ok(true) => Stage::Strip,
@@ -121,7 +125,7 @@ impl Panel {
         }
     }
 
-    fn prepare_save(&self, key: &str, cx: &App) -> Option<Save> {
+    pub(super) fn prepare_save(&self, key: &str, cx: &App) -> Option<Save> {
         let draft = self.tuning.get(key)?;
         let entry = self.entries.get(key)?;
         if entry.map.profile_key(key) != draft.profile || draft.conflict {

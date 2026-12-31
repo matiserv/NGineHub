@@ -4,12 +4,12 @@ use super::*;
 use argb::{Kind, Setup};
 
 #[derive(Clone, PartialEq, Eq)]
-struct Adjustment {
-    active: String,
-    devices: String,
-    kind: Kind,
-    reverse: bool,
-    parallel: bool,
+pub(super) struct Adjustment {
+    pub(super) active: String,
+    pub(super) devices: String,
+    pub(super) kind: Kind,
+    pub(super) reverse: bool,
+    pub(super) parallel: bool,
 }
 impl Adjustment {
     fn new(s: &Setup) -> Self {
@@ -52,7 +52,7 @@ pub(super) struct Draft {
     pub(super) base: std::sync::Arc<argb::Config>,
     pub(super) conflict: bool,
     original: Fields,
-    fields: Fields,
+    pub(super) fields: Fields,
 }
 
 impl Draft {
@@ -169,7 +169,7 @@ impl Panel {
                 .count,
         )
     }
-    fn spec(&self, key: &str, id: &str) -> Option<&argb::Port> {
+    pub(super) fn spec(&self, key: &str, id: &str) -> Option<&argb::Port> {
         let Target::Native(_, ports, _) = &self.lengths.get(key)?.target else {
             return None;
         };

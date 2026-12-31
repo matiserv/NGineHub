@@ -2919,6 +2919,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3858,10 +3868,14 @@ name = "ngine-core"
 version = "0.4.6"
 dependencies = [
  "anyhow",
+ "async-channel",
+ "base64",
  "embedded-graphics",
  "fontdue",
  "getrandom 0.4.4",
  "hidapi",
+ "httparse",
+ "if-addrs",
  "image",
  "interprocess",
  "libc",
@@ -3870,17 +3884,22 @@ dependencies = [
  "ngine-i18n",
  "ngine-platform",
  "ngine-usbmon",
+ "qrcodegen",
+ "rcgen",
  "resvg",
  "rustfft",
  "rustix",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
  "tempfile",
  "ttf-parser",
  "widestring",
  "windows 0.62.2",
  "windows-core 0.62.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -3936,6 +3955,7 @@ dependencies = [
  "ngine-platform",
  "ngine-tray",
  "raw-window-handle",
+ "resvg",
  "semver",
  "serde",
  "serde_json",
@@ -5022,6 +5042,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-error"

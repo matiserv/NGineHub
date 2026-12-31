@@ -452,8 +452,10 @@ fn change_lighting(change: RgbChange, leased: bool, cx: &mut App) -> Result<Valu
         return Err(Refusal::Invalid("use values from 0.0 to 1.0"));
     }
     let seconds = change.seconds;
-    change_rgb_kind(seconds, leased, cx, |profile| merge(profile, mode, &change))
-        .map(|profile| rgb(&profile))
+    change_rgb_kind(seconds, leased, None, cx, |profile| {
+        merge(profile, mode, &change)
+    })
+    .map(|profile| rgb(&profile))
 }
 
 fn merge(profile: &mut SyncProfile, mode: Option<SyncMode>, change: &RgbChange) {
@@ -465,6 +467,11 @@ fn merge(profile: &mut SyncProfile, mode: Option<SyncMode>, change: &RgbChange) 
     profile.brightness = change.brightness.unwrap_or(profile.brightness);
     profile.speed = change.speed.unwrap_or(profile.speed);
     profile.intensity = change.intensity.unwrap_or(profile.intensity);
+}
+
+pub(crate) fn scenes_available(cx: &App) -> bool {
+    cx.try_global::<Remote>()
+        .is_some_and(|r| !r.scenes_broken && !r.isolated)
 }
 
 pub(crate) fn saved_looks(cx: &App) -> &[ngine_core::scenes::Scene] {
@@ -498,6 +505,22 @@ pub(crate) fn edit_scenes(
 
 pub(crate) fn lighting_program(cx: &App) -> Option<String> {
     cx.try_global::<Remote>()?.lighting_program.clone()
+}
+
+#[cfg(windows)]
+pub(crate) fn choose_after_game(
+    cx: &mut App,
+    live: SyncProfile,
+    next: SyncProfile,
+) -> std::io::Result<()> {
+    let r = cx.global_mut::<Remote>();
+    if r.lighting_lease.is_none() || r.scenes_broken {
+        return Err(std::io::ErrorKind::WouldBlock.into());
+    }
+    r.scenes.choose_after(live, next)?;
+    r.pending_rule = None;
+    cx.refresh_windows();
+    Ok(())
 }
 
 pub(crate) fn defer_rule(light: Light, seconds: u16, rule: u32, cx: &mut App) -> bool {
@@ -541,11 +564,21 @@ pub(crate) fn change_rgb(
     cx: &mut App,
     change: impl FnOnce(&mut SyncProfile),
 ) -> Result<SyncProfile, Refusal> {
-    change_rgb_kind(seconds, false, cx, change)
+    change_rgb_kind(seconds, false, None, cx, change)
+}
+#[cfg(windows)]
+pub(crate) fn apply_mobile_rgb(
+    seconds: u16,
+    expected: SyncProfile,
+    next: SyncProfile,
+    cx: &mut App,
+) -> Result<SyncProfile, Refusal> {
+    change_rgb_kind(seconds, false, Some(expected), cx, |p| *p = next)
 }
 fn change_rgb_kind(
     seconds: u16,
     leased: bool,
+    expected: Option<SyncProfile>,
     cx: &mut App,
     change: impl FnOnce(&mut SyncProfile),
 ) -> Result<SyncProfile, Refusal> {
@@ -554,6 +587,9 @@ fn change_rgb_kind(
         return Err(Refusal::Busy);
     }
     let before = SyncProfile::load().map_err(|_| Refusal::Busy)?;
+    if expected.is_some_and(|p| p != before) {
+        return Err(Refusal::Busy);
+    }
     let mut profile = before;
     change(&mut profile);
     if profile.enabled && !crate::preferences::supported(&profile) {
@@ -581,7 +617,7 @@ fn change_rgb_kind(
     Ok(profile)
 }
 
-fn go_back(turn: u64, cx: &mut App) {
+pub(crate) fn go_back(turn: u64, cx: &mut App) {
     let remote = cx.global_mut::<Remote>();
     if remote.turn != turn {
         return;
@@ -593,6 +629,48 @@ fn go_back(turn: u64, cx: &mut App) {
             ngine_core::trace::error("rgb", format_args!("previous look: {error}"));
         }
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn preview_turn(cx: &App) -> Option<u64> {
+    let r = cx.try_global::<Remote>()?;
+    r.scenes.waiting.map(|_| r.turn)
+}
+
+#[cfg(windows)]
+pub(crate) fn apply_mobile_source(
+    expected: SyncProfile,
+    mut next: SyncProfile,
+    clip: Option<&ngine_core::desk::media::Clip>,
+    script: Option<&str>,
+    cx: &mut App,
+) -> std::io::Result<()> {
+    let remote = cx.global_mut::<Remote>();
+    if remote.lighting_lease.is_some()
+        || remote.scenes.waiting.is_some()
+        || SyncProfile::load()? != expected
+    {
+        return Err(std::io::ErrorKind::WouldBlock.into());
+    }
+    next.pc = expected.pc;
+    next.apply(clip, script)?;
+    remote.turn += 1;
+    apply(cx);
+    Ok(())
+}
+#[cfg(windows)]
+pub(crate) fn apply_studio(
+    library: &mut ngine_core::desk::studio::Library,
+    cx: &mut App,
+) -> std::io::Result<()> {
+    let remote = cx.global_mut::<Remote>();
+    if remote.lighting_lease.is_some() || remote.scenes.waiting.is_some() {
+        return Err(std::io::ErrorKind::WouldBlock.into());
+    }
+    library.apply(None, None)?;
+    remote.turn += 1;
+    apply(cx);
+    Ok(())
 }
 
 fn apply(cx: &mut App) {

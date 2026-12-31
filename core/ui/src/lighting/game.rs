@@ -10,14 +10,14 @@ use ngine_core::{
 
 pub(crate) mod stats;
 
-pub(super) const SOURCES: [Source; 5] = [
+pub(crate) const SOURCES: [Source; 5] = [
     Source::Auto,
     Source::GameSense,
     Source::Chroma,
     Source::Lightsync,
     Source::Ngine,
 ];
-pub(super) const VIEWS: [View; 4] = [View::Level, View::Lighting, View::Action, View::Low];
+pub(crate) const VIEWS: [View; 4] = [View::Level, View::Lighting, View::Action, View::Low];
 
 pub(super) fn title_name(key: &str) -> &str {
     match key {
@@ -36,7 +36,7 @@ pub(super) fn titles(saved: Title, live: Diagnostics) -> Vec<Title> {
     titles
 }
 
-pub(super) fn trigger_name(trigger: Trigger) -> &'static str {
+pub(crate) fn trigger_name(trigger: Trigger) -> &'static str {
     match trigger {
         Trigger::Any => t!("hub.sync.game_any"),
         Trigger::Kill => t!("hub.sync.game_kill"),
@@ -45,7 +45,7 @@ pub(super) fn trigger_name(trigger: Trigger) -> &'static str {
     }
 }
 
-pub(super) fn source_name(source: Source) -> &'static str {
+pub(crate) fn source_name(source: Source) -> &'static str {
     match source {
         Source::Auto => t!("hub.sync.game_auto"),
         Source::GameSense => "GameSense",
@@ -55,7 +55,7 @@ pub(super) fn source_name(source: Source) -> &'static str {
     }
 }
 
-pub(super) fn view_name(view: View) -> &'static str {
+pub(crate) fn view_name(view: View) -> &'static str {
     match view {
         View::Level => t!("hub.sync.game_level"),
         View::Lighting => t!("hub.sync.game_lighting"),
@@ -92,7 +92,7 @@ pub(crate) fn choose(profile: &mut SyncProfile) {
     profile.mode = SyncMode::Game;
 }
 
-pub(super) fn set_source(profile: &mut SyncProfile, source: Source) {
+pub(crate) fn set_source(profile: &mut SyncProfile, source: Source) {
     profile.game_source = source;
     if !source.supports(profile.game_view) {
         profile.game_view = View::Lighting;

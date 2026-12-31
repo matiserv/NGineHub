@@ -124,6 +124,42 @@ pub fn list(root: &Path) -> Result<Vec<Clip>> {
     Ok(index(root)?.into_iter().map(|e| e.clip).collect())
 }
 
+/// Open only a published recording. Check the same handle that will be read
+/// and deny concurrent writers or substitution while it is being streamed.
+pub fn open_published(root: &Path, id: &str) -> Result<File> {
+    open_asset(root, id, false)
+}
+
+/// Posters are validated against the same publication index as recordings.
+pub fn open_poster(root: &Path, id: &str) -> Result<File> {
+    open_asset(root, id, true)
+}
+
+fn open_asset(root: &Path, id: &str, poster: bool) -> Result<File> {
+    use std::io::Seek;
+    let entry = index(root)?
+        .into_iter()
+        .find(|e| e.clip.id == id)
+        .ok_or(Failure::Library)?;
+    let (path, hash) = if poster {
+        (entry.clip.poster, entry.poster_hash)
+    } else {
+        (entry.clip.movie, entry.movie_hash)
+    };
+    let mut f = File::options()
+        .read(true)
+        .share_mode(1)
+        .open(path)
+        .map_err(|_| Failure::Storage)?;
+    if !f.metadata().map_err(|_| Failure::Storage)?.is_file()
+        || hash_file(&mut f)? != hash
+    {
+        return Err(Failure::Library);
+    }
+    f.rewind().map_err(|_| Failure::Storage)?;
+    Ok(f)
+}
+
 pub fn pin(root: &Path, id: &str, value: bool) -> Result<()> {
     let _guard = lock(root)?;
     let mut items = index(root)?;
@@ -159,12 +195,20 @@ fn hash_file(f: &mut File) -> Result<[u8; 32]> {
 }
 
 pub fn delete(root: &Path, id: &str) -> Result<()> {
+    delete_if(root, id, true)
+}
+
+pub(super) fn delete_if(root: &Path, id: &str, allow_pinned: bool) -> Result<()> {
     let _guard = lock(root)?;
     let mut items = index(root)?;
     let i = items
         .iter()
         .position(|e| e.clip.id == id)
         .ok_or(Failure::Library)?;
+    // Check under the library lock even if a stale client saw an unpinned clip.
+    if items[i].clip.pinned && !allow_pinned {
+        return Err(Failure::Busy);
+    }
     let job = recovery::Job::deletion(root, &items.remove(i))?;
     job.commit(root, &items)
 }
@@ -473,6 +517,31 @@ mod tests {
         .unwrap();
         let silent = list(root).unwrap().remove(0);
         assert!(silent.markers.is_empty() && silent.tracks.is_empty());
+    }
+
+    #[test]
+    fn mobile_media_only_opens_indexed_unmodified_recordings_at_byte_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let id = publish(root, &sample(root), draft(), fake_files).unwrap();
+        let clip = list(root).unwrap().remove(0);
+        let mut bytes = vec![];
+        open_published(root, &id)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, b"test video bytes");
+        pin(root, &id, true).unwrap();
+        assert!(delete_if(root, &id, false).is_err());
+        assert!(open_poster(root, &id).is_ok());
+        assert!(open_poster(root, "../../a.jpg").is_err());
+        fs::write(&clip.poster, b"changed").unwrap();
+        assert!(open_poster(root, &id).is_err());
+        assert!(open_published(root, &id).is_ok());
+        assert!(open_published(root, clip.movie.to_str().unwrap()).is_err());
+        assert!(open_published(root, "../../a.mp4").is_err());
+        fs::write(&clip.movie, b"test video fake!").unwrap();
+        assert!(open_published(root, &id).is_err());
     }
 
     #[test]

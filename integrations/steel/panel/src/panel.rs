@@ -546,7 +546,7 @@ impl Panel {
                 self.update_mouse();
             }
             // Panel ustawień pyta przez własne, krótkie połączenie.
-            Message::Update(Update::Device(_)) => {}
+            Message::Update(Update::Device(_) | Update::LightsSleep(_)) => {}
             Message::Update(Update::Live(live)) => self.live = *live,
             Message::Update(Update::Meters(new)) => {
                 self.meters = display_meters(&self.meters, new);

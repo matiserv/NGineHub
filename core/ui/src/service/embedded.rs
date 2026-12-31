@@ -57,6 +57,10 @@ fn service<S: DeviceService>(cx: &App) -> Option<&S> {
         .map(|session| &session.0.read(cx).driver)
 }
 
+pub fn devices<S: DeviceService>(cx: &App) -> Vec<Device> {
+    S::devices(service::<S>(cx))
+}
+
 pub fn mount<S: DeviceService>(
     integration: &'static Integration,
     tab: Option<&str>,
@@ -64,7 +68,7 @@ pub fn mount<S: DeviceService>(
 ) -> crate::panel::PanelView {
     device_panel::mount_from(
         integration,
-        |cx| S::devices(service::<S>(cx)),
+        devices::<S>,
         tab,
         Vec::new(),
         cx,

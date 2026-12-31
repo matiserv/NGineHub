@@ -14,6 +14,11 @@ use gpui::{
 use ngine_core::t;
 
 #[cfg(windows)]
+pub(crate) struct PendingUpdate(pub Release);
+#[cfg(windows)]
+impl gpui::Global for PendingUpdate {}
+
+#[cfg(windows)]
 enum Updates {
     Idle,
     Checking,

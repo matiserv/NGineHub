@@ -1,0 +1,14 @@
+{
+  "mobile_devices.tools": "Diagnostyka",
+  "mobile_devices.storage": "Pamięć ustawień",
+  "mobile_devices.partial": "Potwierdzono tylko część zmian. Sprawdź bieżące wartości.",
+  "mobile_devices.busy": "Trwa diagnostyka na innym telefonie.",
+  "mobile_devices.stop": "Zakończ test",
+  "mobile_devices.ack": "Rozumiem skutki tej zmiany",
+  "mobile_devices.audio_routes": "Wejścia i kanały audio",
+  "mobile_devices.order": "Kolejność kolorów",
+  "mobile_devices.budget": "Limit LED dla wszystkich wyjść",
+  "mobile_devices.active": "Aktywne LED (puste pole oznacza wszystkie)",
+  "mobile_devices.global_profiles": "Ten tryb dotyczy wszystkich urządzeń danego typu. Aby edytować profile, zezwól telefonowi na dostęp do wszystkich urządzeń.",
+  "mobile_devices.disable_hint": "Aby wyłączyć klawisz lub przycisk, włącz zastępowanie."
+}

@@ -41,6 +41,7 @@ pub const INTEGRATION: Integration = Integration {
             .filter_map(detected)
             .collect()
     },
+    controls: Some(|_| connected(false)),
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, || connected(false), tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),

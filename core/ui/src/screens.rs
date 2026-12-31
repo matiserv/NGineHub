@@ -29,6 +29,11 @@ pub(crate) fn start_driver(id: &str) {
         }
     }
 }
+pub(crate) fn stop_driver(id: &str) {
+    for &(brand, _, stop) in HOOKS.get().copied().unwrap_or_default() {
+        if brand == id { stop(); }
+    }
+}
 pub(crate) struct Running;
 impl Running {
     pub(crate) fn start() -> Self {
@@ -50,7 +55,7 @@ impl Drop for Running {
     }
 }
 
-fn label(k: Kind) -> &'static str {
+pub(crate) fn label(k: Kind) -> &'static str {
     match k {
         Kind::Instrument(part) => part.label(),
         Kind::Analog => t!("oled.item.analog"),
@@ -92,7 +97,7 @@ fn caption((id, name, _): &Target) -> String {
 }
 
 mod canvas;
-mod gallery;
+pub(crate) mod gallery;
 use crate::DeviceKind;
 
 /// Optional read-only import of layouts created before ScreenNGine.
@@ -136,7 +141,7 @@ fn importer(id: &str, cx: &App) -> Option<(Source, DeviceKind)> {
     None
 }
 
-fn supports_app_content(id: &str, cx: &App) -> bool {
+pub(crate) fn supports_app_content(id: &str, cx: &App) -> bool {
     let devices = crate::device_items(cx);
     SOURCES
         .get()

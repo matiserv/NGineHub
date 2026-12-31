@@ -66,18 +66,7 @@ pub fn use_of(config: &Config, entrance: &str) -> Use {
 
 /// Zmienia rolę kabla. Poprzedni kabel w tej roli staje się wolny.
 pub fn assign(config: &mut Config, entrance: &str, role: Use) {
-    let places = [
-        (&mut config.channels.game.device, Use::Game),
-        (&mut config.channels.chat.device, Use::Chat),
-        (&mut config.mic.output, Use::Mic),
-    ];
-    for (place, own) in places {
-        if own == role {
-            *place = Some(entrance.into());
-        } else if place.as_deref() == Some(entrance) {
-            *place = None;
-        }
-    }
+    ngine_core::audio_tools::assign_cable(&mut config.channels, &mut config.mic, entrance, role);
 }
 
 #[cfg(test)]

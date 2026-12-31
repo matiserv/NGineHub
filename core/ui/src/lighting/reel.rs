@@ -269,12 +269,7 @@ impl Reel {
 
     pub(super) fn effect(&self, mode: SyncMode) -> gpui::Div {
         self.show(mode, move || {
-            Box::new(move |seconds, size| {
-                if catalogue::local_only(mode) {
-                    return local_picture(mode, seconds, size);
-                }
-                draw_sample(size, &sample(mode, seconds))
-            })
+            Box::new(move |seconds, size| tile_pixels(mode, seconds, size))
         })
     }
 
@@ -282,10 +277,7 @@ impl Reel {
         let program = program.clone();
         let mode = SyncMode::Script(program.script());
         self.show(mode, move || {
-            Box::new(move |seconds, size| {
-                let picture = script(&program, seconds, size.0);
-                draw(size, |at| picture.at(at))
-            })
+            Box::new(move |seconds, size| script_pixels(&program, seconds, size))
         })
     }
 
@@ -313,8 +305,11 @@ fn palette(mode: SyncMode) -> SyncProfile {
 /// Widmo i historia klawiszy mają rzeczywistą rozdzielczość klawiatury.
 /// Rozkładamy kolory raz na siatce o kroku ćwierci klawisza.
 fn local_picture(mode: SyncMode, seconds: f32, size: Size) -> RgbaImage {
+    local_profile(&palette(mode), seconds, size)
+}
+fn local_profile(profile: &SyncProfile, seconds: f32, size: Size) -> RgbaImage {
     let mut colors = [[Rgb::default(); 92]; 6];
-    if let Some(frame) = catalogue::local_sample(&palette(mode), seconds) {
+    if let Some(frame) = catalogue::local_sample(profile, seconds) {
         for key in ngine_core::keys::KEYS {
             let from = (key.x * 4. - key.width * 2.) as usize;
             let to = (key.x * 4. + key.width * 2.) as usize;
@@ -333,6 +328,33 @@ fn local_picture(mode: SyncMode, seconds: f32, size: Size) -> RgbaImage {
     })
 }
 
+/// The gallery and paired clients consume the same BGRA pixels.
+pub(crate) fn script_pixels(program: &Program, seconds: f32, size: Size) -> RgbaImage {
+    let picture = script(program, seconds, size.0);
+    draw(size, |at| picture.at(at))
+}
+pub(crate) fn tile_pixels(mode: SyncMode, seconds: f32, size: Size) -> RgbaImage {
+    if catalogue::local_only(mode) {
+        return local_picture(mode, seconds, size);
+    }
+    draw_sample(size, &sample(mode, seconds))
+}
+#[cfg(windows)]
+pub(crate) fn profile_pixels(
+    p: SyncProfile,
+    seconds: f32,
+    size: Size,
+    clip: Option<&desk::media::Clip>,
+    program: Option<&Program>,
+) -> RgbaImage {
+    if catalogue::local_only(p.mode) {
+        return local_profile(&p, seconds, size);
+    }
+    let frame = catalogue::gallery_frame(p, seconds)
+        .with_image(clip.and_then(|c| c.frame((seconds * 1000.) as u64, p.speed)))
+        .with_script(program);
+    draw(size, |at| frame.at(at))
+}
 pub(super) fn sample(mode: SyncMode, seconds: f32) -> SyncFrame {
     catalogue::gallery_frame(palette(mode), seconds)
 }

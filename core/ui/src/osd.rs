@@ -1,6 +1,6 @@
 //! Hub editor and observer for the game overlay. Standalone integrations
 //! never create an OS window or register shortcuts for this tool.
-mod background;
+pub(crate) mod background;
 mod content;
 mod editor;
 mod paint;

@@ -66,6 +66,7 @@ pub const INTEGRATION: Integration = Integration {
             })
             .collect()
     },
+    controls: Some(|_| connected()),
     mount: |tab, _, cx| {
         let editor = ngine_ui::extras::rgb_check(diagnostics::CHECK, cx);
         device_panel::mount_with(&INTEGRATION, connected, tab, vec![editor], cx)

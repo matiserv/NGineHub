@@ -74,7 +74,26 @@ fn devices<P: Host>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P>
 }
 
 /// Najdłuższy czas na suwaku, w minutach.
-const LONGEST: f32 = 60.0;
+const LONGEST: f32 = ngine_core::lights::MAX_IDLE_MINUTES as f32;
+
+pub type IdleWrite = fn(u16, u16, &dyn Fn() -> bool) -> Result<(), ngine_core::device::Error>;
+
+/// Persisted settings for a brand's lighting engine. Reading these must
+/// never start the engine. A write only changes the indicated property.
+pub struct IdleProvider {
+    pub integration: &'static crate::Integration,
+    pub read: fn() -> Option<u16>,
+    pub write: IdleWrite,
+}
+
+static IDLE: std::sync::OnceLock<&'static [IdleProvider]> = std::sync::OnceLock::new();
+pub fn register_idle(providers: &'static [IdleProvider]) {
+    let _ = IDLE.set(providers);
+}
+#[cfg(windows)]
+pub(crate) fn idle_providers() -> &'static [IdleProvider] {
+    IDLE.get().copied().unwrap_or_default()
+}
 
 fn power<P: Power>(panel: &P, cx: &mut Context<P>) -> impl IntoElement + use<P> {
     let sleep = panel.sleep();

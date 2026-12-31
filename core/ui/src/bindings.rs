@@ -1,6 +1,17 @@
 //! Edytor i cykl życia wspólnej usługi przypisań. Integracja udostępnia
 //! identyfikatory USB. Ta sama usługa działa bez otwartej karty urządzenia.
 mod editor;
+#[cfg(windows)]
+pub(crate) fn key_label(key: u16) -> String {
+    editor::chord_label(ngine_core::bindings::Chord {
+        key,
+        ..Default::default()
+    })
+}
+#[cfg(windows)]
+pub(crate) fn chord_label(chord: ngine_core::bindings::Chord) -> String {
+    editor::chord_label(chord)
+}
 pub(crate) use editor::recorder::{register_focus, virtual_key};
 pub(crate) use editor::recording;
 
@@ -100,7 +111,7 @@ fn configured(cx: &App) -> Vec<(Device, Deck)> {
         .collect()
 }
 
-fn refresh(cx: &mut App, resume: bool) {
+pub(crate) fn refresh(cx: &mut App, resume: bool) {
     let scanning = cx.global::<Inventory>().scanning;
     let Some(resume) = cx.global_mut::<Runtime>().request(resume, scanning) else {
         return;

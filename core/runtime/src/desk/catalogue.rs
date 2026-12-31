@@ -288,16 +288,30 @@ pub fn gallery_frame(profile: SyncProfile, seconds: f32) -> SyncFrame {
 /// Syntetyczne źródła miniaturek. Nie otwierają klawiatury ani audio.
 pub fn local_sample(profile: &SyncProfile, seconds: f32) -> Option<crate::live::Frame> {
     use crate::{
-        keys::KEYS,
         layout::Element,
         lights::{Look, Shape},
-        moment::{Input, Moment},
     };
     if !local_only(profile.mode) {
         return None;
     }
     let mut look = Look::default();
     look.lighting.set_profile(*profile);
+    let moment = sample_moment(profile, seconds);
+    crate::lights::paint(
+        &moment,
+        Element::Keyboard,
+        &Shape::Keys { full: true },
+        &look,
+    )
+}
+
+/// Synthetic keys and spectrum for the gallery and device draft previews.
+/// This never polls input devices or starts capture.
+pub fn sample_moment(profile: &SyncProfile, seconds: f32) -> crate::moment::Moment {
+    use crate::{
+        keys::KEYS,
+        moment::{Input, Moment},
+    };
     let mut moment = Moment::default();
     let tick = ((seconds.rem_euclid(60.) * 4.) as usize) % KEYS.len();
     let beat = (seconds * 1.5).rem_euclid(1.);
@@ -326,12 +340,7 @@ pub fn local_sample(profile: &SyncProfile, seconds: f32) -> Option<crate::live::
     for event in &mut moment.beats {
         event.age = beat;
     }
-    crate::lights::paint(
-        &moment,
-        Element::Keyboard,
-        &Shape::Keys { full: true },
-        &look,
-    )
+    moment
 }
 
 #[cfg(test)]

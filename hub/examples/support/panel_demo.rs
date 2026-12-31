@@ -66,6 +66,7 @@ static WHEEL: Integration = Integration {
     description: || t!("life.wheel.title"),
     icon: ngine_ui::icons::Icon::Wheel,
     accent: 0x37bad9,
+    controls: None,
     mount: |_, _, _| unreachable!("no nested panels in the read-only preview"),
     background: None,
     isolated: || true,

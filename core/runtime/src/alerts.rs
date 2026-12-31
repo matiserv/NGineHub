@@ -228,10 +228,15 @@ impl Preferences {
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
+        // Never publish settings that the bounded reader cannot reopen.
+        let bytes = serde_json::to_vec_pretty(self)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         std::fs::create_dir_all(folder)?;
         let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-        temp.write_all(&serde_json::to_vec_pretty(self)?)?;
+        temp.write_all(&bytes)?;
         temp.as_file().sync_all()?;
         temp.persist(path).map_err(|error| error.error)?;
         Ok(())
@@ -536,6 +541,21 @@ mod tests {
         // Uszkodzony plik jest błędem, a nie powodem do nadpisania reguł.
         std::fs::write(&path, "{").unwrap();
         assert!(Preferences::read(&path).is_err());
+    }
+
+    #[test]
+    fn oversized_alerts_preserve_the_last_readable_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("alerts.json");
+        let saved = Preferences::default();
+        saved.write(&path).unwrap();
+        let mut too_large = saved.clone();
+        too_large.rules[0].text = "a".repeat(MAX_BYTES as usize);
+        assert_eq!(
+            too_large.write(&path).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(Preferences::read(&path).unwrap(), saved);
     }
 
     #[test]

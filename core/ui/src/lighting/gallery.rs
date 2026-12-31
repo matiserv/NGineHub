@@ -145,6 +145,12 @@ pub(crate) fn follow(old: SyncMode, new: SyncMode, cx: &mut App) {
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn refresh_favorites(cx: &mut App) {
+    cx.set_global(Stars(Favorites::load()));
+    cx.refresh_windows();
+}
+
 fn ensure_stars(cx: &mut App) {
     if !cx.has_global::<Stars>() {
         cx.set_global(Stars(Favorites::load()));

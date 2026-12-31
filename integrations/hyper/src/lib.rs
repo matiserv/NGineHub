@@ -68,6 +68,7 @@ pub const INTEGRATION: Integration = Integration {
         DeviceKind::Headset,
     ],
     detect: connected,
+    controls: Some(service::devices::<Hub>),
     mount: |tab, _, cx| service::mount::<Hub>(&INTEGRATION, tab, cx),
     startup: Some(config::STARTUP),
     rgb: Some(ngine_ui::RgbSupport::Embedded),

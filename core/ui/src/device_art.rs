@@ -21,7 +21,7 @@ const GOLD: u32 = 0xb08a48;
 /// Obudowa bez świateł, we współrzędnych z `dimensions`. Na mapie i stronach
 /// urządzeń obraz dostaje proporcje z `Element::size`, więc okręgi są w nim
 /// spłaszczone tak, by po tej zmianie znowu były okrągłe.
-fn base(element: Element) -> Option<&'static str> {
+pub(crate) fn base(element: Element) -> Option<&'static str> {
     Some(match element {
         Element::Mouse => include_str!("../art/mouse.svg"),
         Element::Headset => include_str!("../art/headset.svg"),
@@ -185,6 +185,23 @@ fn dimensions(element: Element) -> (f32, f32) {
         Element::Wheel => (80.0, 80.0),
         Element::Gamepad => (80.0, 55.0),
     }
+}
+
+pub(crate) enum Layer {
+    Fill(Rect, f32, u32),
+    Panel(Rect, f32, u32, u32, u32),
+}
+
+pub(crate) fn ram_layers(led: u32) -> [Layer; 7] {
+    [
+        Layer::Fill([0.8, 4.0, 5.0, 52.0], 0.3, GOLD),
+        Layer::Fill([0.0, 31.0, 3.4, 1.8], 0.0, GLASS),
+        Layer::Panel([2.6, 1.0, 11.8, 58.0], 1.0, STEEL, BODY, EDGE),
+        Layer::Fill([4.6, 7.0, 4.2, 14.0], 0.6, 0x232426),
+        Layer::Fill([4.6, 39.0, 4.2, 14.0], 0.6, 0x232426),
+        Layer::Fill([10.2, 1.8, 3.6, 56.4], 1.2, BLACK),
+        Layer::Fill([10.9, 2.6, 2.2, 54.8], 1.1, led),
+    ]
 }
 
 struct Art<'a> {
@@ -453,14 +470,14 @@ impl Art<'_> {
     }
 
     fn ram(&mut self) {
-        self.rect([0.8, 4.0, 5.0, 52.0], 0.3, GOLD);
-        self.rect([0.0, 31.0, 3.4, 1.8], 0.0, GLASS);
-        self.panel([2.6, 1.0, 11.8, 58.0], 1.0, STEEL, BODY, EDGE);
-        for y in [7.0, 39.0] {
-            self.rect([4.6, y, 4.2, 14.0], 0.6, 0x232426);
+        for layer in ram_layers(self.led) {
+            match layer {
+                Layer::Fill(area, radius, color) => self.rect(area, radius, color),
+                Layer::Panel(area, radius, top, bottom, rim) => {
+                    self.panel(area, radius, top, bottom, rim)
+                }
+            }
         }
-        self.rect([10.2, 1.8, 3.6, 56.4], 1.2, BLACK);
-        self.rect([10.9, 2.6, 2.2, 54.8], 1.1, self.led);
     }
 
     fn fan(&mut self) {
