@@ -1,9 +1,12 @@
 //! ARM profile editing. Feature queries and output packets have separate
 //! namespaces. Only the explicit Apply operation can write these messages.
+mod advanced;
 mod message;
 mod overrides;
 mod preview;
-pub(super) use preview::open;
+pub(crate) use advanced::demo;
+pub(super) use advanced::reshape;
+pub(super) use preview::{open, source};
 
 use super::models::{COLUMNS, Lights, Model, Plan};
 use super::protocol::{self, Command, Port, Wire};
@@ -15,18 +18,50 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const BAD: Error = Error::UnexpectedReply;
 
-fn distance(raw: u32) -> Result<u32, Error> {
-    if !(16384..=32768).contains(&raw) {
-        return Err(BAD);
-    }
-    Ok(((raw - 16384) * 100 + 2048) / 4096)
+/// ARM stores fractions of the nominal Hall switch travel. An old bank may
+/// still contain 8-bit fields after a firmware upgrade. Decode per value and
+/// use the target firmware's format only for an explicitly edited field.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Scale {
+    Byte,
+    High,
 }
 
-fn raw(value: u32) -> Result<u32, Error> {
-    if !(1..=400).contains(&value) {
-        return Err(BAD);
+impl Scale {
+    fn for_firmware(version: [u8; 3]) -> Self {
+        if version >= [2, 13, 0] {
+            Self::High
+        } else {
+            Self::Byte
+        }
     }
-    Ok(16384 + (value * 4096 + 50) / 100)
+
+    fn raw(self, value: u32) -> Result<u32, Error> {
+        if !(1..=400).contains(&value) {
+            return Err(BAD);
+        }
+        let level = (value * 16383 + 200) / 400;
+        Ok(match self {
+            Self::Byte => (level * 255 + 8191) / 16383,
+            Self::High => 16384 | level,
+        })
+    }
+
+    fn travel(self, value: u32) -> Input {
+        let step = match self {
+            Self::Byte => 10,
+            Self::High => 5,
+        };
+        Input::range(value, 10..=400, step, Unit::Travel)
+    }
+}
+
+fn distance(raw: u32) -> Result<u32, Error> {
+    match raw {
+        0..=255 => Ok(((raw * 40 + 127) / 255) * 10),
+        16384..=32767 => Ok(((raw - 16384) * 400 + 8191) / 16383),
+        _ => Err(BAD),
+    }
 }
 
 fn flag(value: u32) -> Result<bool, Error> {
@@ -35,10 +70,6 @@ fn flag(value: u32) -> Result<bool, Error> {
         1 => Ok(true),
         _ => Err(BAD),
     }
-}
-
-fn travel(value: u32) -> Input {
-    Input::range(value, 1..=400, 1, Unit::Travel)
 }
 
 fn read_message(port: &mut dyn Port, command: Command, slot: u8) -> Result<Message, Error> {
@@ -109,11 +140,16 @@ pub(super) struct Profile {
     keys: BTreeMap<u16, u32>,
     base: Message,
     actuation: u32,
-    trigger: Trigger,
+    trigger: Option<Trigger>,
     individual: Option<Actuations>,
     groups: Option<Groups>,
     global: Option<(Message, bool)>,
-    advanced: Option<(usize, usize)>,
+    advanced: Option<advanced::Bank>,
+}
+
+struct Changes {
+    packets: Vec<Vec<u8>>,
+    advanced: Option<advanced::Bank>,
 }
 
 impl Profile {
@@ -133,14 +169,17 @@ impl Profile {
         if actuation == 0 {
             return Err(BAD);
         }
-        let trigger = Trigger::read(&values, true)?;
+        let trigger = Trigger::read(&values, true).ok();
+        let scale = Scale::for_firmware(version);
         let individual = read_message(port, Command::Actuation, slot)
-            .and_then(Actuations::decode)
+            .and_then(|message| Actuations::decode(message, scale))
             .ok();
-        let groups = if version >= [2, 10, 0] {
+        let groups = if let Some(trigger) = trigger
+            && version >= [2, 10, 0]
+        {
             let limit = if version >= [2, 13, 0] { 30 } else { 10 };
             read_message(port, Command::Trigger, slot)
-                .and_then(|m| Groups::decode(m, limit, trigger))
+                .and_then(|m| Groups::decode(m, limit, trigger, scale))
                 .ok()
         } else {
             None
@@ -150,21 +189,11 @@ impl Profile {
             let debounce = flag(m.number(3).ok()?.unwrap_or(0)).ok()?;
             Some((m, debounce))
         });
-        let advanced = read_message(port, Command::Advanced, slot)
-            .ok()
-            .and_then(|m| {
-                let items = m.children(1).ok()?;
-                if m.number(3).ok()?? as usize != items.len() {
-                    return None;
-                }
-                let mut dks = 0;
-                let mut socd = 0;
-                for item in &items {
-                    dks += usize::from(item.child(1).ok()?.is_some());
-                    socd += usize::from(item.child(5).ok()?.is_some());
-                }
-                Some((dks, socd))
-            });
+        let advanced = if version >= [2, 5, 0] {
+            advanced::Bank::read(port, slot).ok()
+        } else {
+            None
+        };
         if protocol::active(port)? != slot {
             return Err(Error::ChangedMeanwhile);
         }
@@ -187,15 +216,15 @@ impl Profile {
         settings
             .details
             .push(("FW".into(), format!("{major}.{minor}.{patch}")));
-        if let Some((dks, socd)) = self.advanced {
-            settings.details.push(("DKS".into(), dks.to_string()));
-            settings.details.push(("SOCD".into(), socd.to_string()));
-        }
         settings.notice = Some(t!("wooting.note.apply"));
-        settings = settings
-            .with(Setting::ActuationPoint, travel(self.actuation))
-            .with(Setting::RapidTrigger, Input::Toggle(self.trigger.enabled))
-            .with(Setting::RapidTriggerPress, travel(self.trigger.press));
+        let scale = Scale::for_firmware(self.version);
+        let travel = |value| scale.travel(value);
+        settings = settings.with(Setting::ActuationPoint, travel(self.actuation));
+        if let Some(trigger) = self.trigger {
+            settings = settings
+                .with(Setting::RapidTrigger, Input::Toggle(trigger.enabled))
+                .with(Setting::RapidTriggerPress, travel(trigger.press));
+        }
         if let Some((_, debounce)) = &self.global {
             settings = settings.with(Setting::Debounce, Input::Toggle(*debounce));
         }
@@ -207,8 +236,8 @@ impl Profile {
                     travel(overrides.value(matrix).unwrap_or(self.actuation)),
                 );
             }
-            if let Some(groups) = &self.groups {
-                let config = groups.value(matrix).unwrap_or(self.trigger);
+            if let (Some(groups), Some(trigger)) = (&self.groups, self.trigger) {
+                let config = groups.value(matrix).unwrap_or(trigger);
                 settings = settings
                     .with(k(Magnetic::Rapid), Input::Toggle(config.enabled))
                     .with(k(Magnetic::Press), travel(config.press))
@@ -216,10 +245,18 @@ impl Profile {
                     .with(k(Magnetic::Continuous), Input::Toggle(config.continuous));
             }
         }
+        if let Some(bank) = &self.advanced {
+            settings = bank.describe(settings, &self.keys, self.version);
+        }
         settings
     }
 
-    fn changes(&self, before: &Settings, after: &Settings) -> Result<Vec<Vec<u8>>, Error> {
+    fn changes(&self, before: &Settings, after: &Settings) -> Result<Changes, Error> {
+        if ngine_core::device::switches::Review::changed(before, after)
+            .is_some_and(|review| review.blocked())
+        {
+            return Err(Error::Unavailable);
+        }
         let current = self.describe(Settings::new(
             ngine_core::device::Storage::Device,
             ngine_core::device::Origin::Device,
@@ -229,13 +266,21 @@ impl Profile {
         let mut edited = false;
         let mut overrides = self.individual.clone();
         let mut keys = BTreeSet::new();
+        let mut actions = BTreeSet::new();
         let mut points = false;
         let changes = after.changed_from(before);
         for &setting in &changes {
+            if advanced::own(setting)
+                && let Setting::Magnetic(id, _) = setting
+            {
+                actions.insert(id);
+                continue;
+            }
             if current.value(setting).is_none() || current.value(setting) != before.value(setting) {
                 return Err(Error::ChangedMeanwhile);
             }
-            let number = || raw(after.number(setting).ok_or(BAD)?);
+            let number =
+                || Scale::for_firmware(self.version).raw(after.number(setting).ok_or(BAD)?);
             let toggle = || after.is_on(setting).map(u32::from).ok_or(BAD);
             match setting {
                 Setting::ActuationPoint => {
@@ -264,7 +309,10 @@ impl Profile {
                     )?;
                     points = true;
                 }
-                Setting::Magnetic(key, _) => {
+                Setting::Magnetic(
+                    key,
+                    Magnetic::Rapid | Magnetic::Press | Magnetic::Release | Magnetic::Continuous,
+                ) => {
                     keys.insert(key);
                 }
                 _ => return Err(Error::OtherModel),
@@ -277,8 +325,23 @@ impl Profile {
             message.append(1, &values);
             frames.push(frame(0x11, flags, &message)?);
         }
+        if points || changes.contains(&Setting::ActuationPoint) {
+            // A new global point also affects all keys without an override.
+            let base = after.number(Setting::ActuationPoint).ok_or(BAD)?;
+            for (&id, &cell) in &self.keys {
+                if let Some(second) = after.number(Setting::Magnetic(id, Magnetic::DksFull)) {
+                    let start = overrides
+                        .as_ref()
+                        .and_then(|p| p.value(cell))
+                        .unwrap_or(base);
+                    if start >= second {
+                        return Err(Error::Unavailable);
+                    }
+                }
+            }
+        }
         if points {
-            frames.push(frame(0x15, flags, &overrides.ok_or(BAD)?.encode())?);
+            frames.push(frame(0x15, flags, &overrides.ok_or(BAD)?.encode()?)?);
         }
         if !keys.is_empty() {
             let mut groups = self.groups.clone().ok_or(BAD)?;
@@ -311,7 +374,29 @@ impl Profile {
             }
             frames.push(frame(0x1d, flags, &groups.encode()?)?);
         }
-        Ok(frames)
+        let mut advanced = None;
+        if !actions.is_empty() {
+            let bank = self.advanced.as_ref().ok_or(Error::ChangedMeanwhile)?;
+            if self.version < [2, 5, 0]
+                || self.slot >= 4
+                || current.details != before.details
+                || before
+                    .visible_controls()
+                    .any(|(s, v)| advanced::own(s) && current.input(s) != Some(v))
+                || current
+                    .visible_controls()
+                    .any(|(s, _)| advanced::own(s) && before.input(s).is_none())
+            {
+                return Err(Error::ChangedMeanwhile);
+            }
+            let next = bank.edit(&self.keys, actions, before, after, self.version)?;
+            frames.extend(next.packets()?);
+            advanced = Some(next);
+        }
+        Ok(Changes {
+            packets: frames,
+            advanced,
+        })
     }
 }
 
@@ -349,7 +434,7 @@ pub(super) fn write(
         return Err(Error::ChangedMeanwhile);
     }
     let profile = Profile::read(port, pid, slot)?;
-    let packets = profile.changes(before, after)?;
+    let Changes { packets, advanced } = profile.changes(before, after)?;
     if packets.iter().any(|p| p.len() > port.max_output()) {
         return Err(Error::Unavailable);
     }
@@ -359,6 +444,9 @@ pub(super) fn write(
         }
         port.colours(&report)?;
         port.pause(std::time::Duration::from_millis(35));
+    }
+    if let Some(bank) = advanced {
+        bank.commit(port, slot)?;
     }
     if protocol::active(port)? != slot {
         return Err(Error::NotConfirmed);

@@ -548,6 +548,10 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             if let Some(window) = window {
                                 let _ = window.update(cx, |shell, window, cx| {
                                     let previous = shell.history.current().clone();
+                                    if shell.follow_device(&previous, cx) {
+                                        shell.display(&previous, window, cx);
+                                        return;
+                                    }
                                     let Some(kind) = previous.waiting_for() else {
                                         return;
                                     };
@@ -756,6 +760,10 @@ pub fn run(integrations: &'static [Integration], home: Option<Home>) -> ExitCode
                             let host = host.clone();
                             page.launch_tab = tab.take();
                             let mut initial = size(px(1200.), px(780.));
+                            #[cfg(debug_assertions)]
+                            if isolated && std::env::args().any(|a| a == "--compact-preview") {
+                                initial = size(px(994.), px(609.));
+                            }
                             if let Some(screen) = cx.primary_display() {
                                 let available = screen.bounds().size;
                                 initial.width = initial.width.min(available.width);
@@ -1263,6 +1271,22 @@ impl Shell {
             Destination::Quit => return cx.quit(),
         }
         self.display(&previous, window, cx);
+    }
+
+    /// Strona otwartego urządzenia zostaje przy nim po przełączeniu między
+    /// kablem a odbiornikiem.
+    fn follow_device(&mut self, page: &Page, cx: &App) -> bool {
+        let (Some(kind), Some(before)) = (page.device, page.instance.as_deref()) else {
+            return false;
+        };
+        let devices = crate::device_items(cx);
+        let now = devices
+            .iter()
+            .find_map(|item| item.moved_from(page.id, before, kind));
+        if let Some(now) = now {
+            self.history.move_device(page.id, before, now);
+        }
+        now.is_some()
     }
 
     fn display(&mut self, previous: &Page, window: &mut Window, cx: &mut Context<Self>) {

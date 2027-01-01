@@ -1,6 +1,8 @@
 //! Wysyłka działa poza procedurą Windows. Stan odtwarzacza opisuje kroki
 //! zaplanowane, a Delivered tylko faktycznie przyjęte przez SendInput.
-use super::{Action, Event, Focus, PAUSE_KEY, Player, Receiver, Router, play, windows};
+use super::{
+    Action, Device, Event, Focus, PAUSE_KEY, Player, Receiver, Router, Source, play, windows,
+};
 use crate::bindings::WHEEL_UP;
 use crate::osd_sources::{Engine, Publisher};
 use ::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -60,6 +62,36 @@ fn current(router: &Router, focus: Focus) -> bool {
         && windows::foreground() == focus
 }
 
+// Keep the device-specific restoration token out of both Windows callbacks
+// and the router mutex. Never stack two temporary changes on the same mouse.
+pub(super) fn shift<T>(
+    held: &mut Vec<(Source, T)>,
+    router: &Router,
+    event: Event,
+    press: impl FnOnce(&Device, u16) -> Option<T>,
+) {
+    match event {
+        Event::Reset(index) => held.retain(|(source, _)| source.device != index),
+        Event::Input(source, profile, Action::DpiShift(dpi), true) => {
+            let active = {
+                let state = router.state.lock().unwrap();
+                let slot = &state.slots[source.device];
+                slot.selected == profile
+                    && slot.pressed[source.key as usize] == Some(Action::DpiShift(dpi))
+            };
+            if active
+                && !held.iter().any(|(s, _)| s.device == source.device)
+                && let Some(token) = press(&router.targets[source.device].0, dpi)
+            {
+                held.push((source, token));
+            }
+        }
+        Event::Input(source, _, Action::DpiShift(_), false) => held.retain(|(s, _)| *s != source),
+        Event::FocusChanged | Event::End => held.clear(),
+        _ => {}
+    }
+}
+
 // Keep allocations, string handling and shared-memory writes entirely off
 // the hook thread. Selection includes a profile changed by a device button.
 pub(super) fn profiles(router: &Router) -> Vec<(String, String)> {
@@ -88,6 +120,11 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
     let start = Instant::now();
     let mut player = Player::default();
     let mut sent = Delivered::default();
+    let mut shifts = Vec::new();
+    let has_axes = router
+        .targets
+        .iter()
+        .any(|(_, deck)| deck.profiles.iter().any(|profile| profile.axes.is_some()));
     let linked = router
         .targets
         .iter()
@@ -102,6 +139,7 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
         // Leave the recorder alone and cancel pending playback on entry.
         if windows::recording() {
             pending = None;
+            shifts.clear();
             if previous.take().is_some() || router.stale.load(Ordering::Acquire) {
                 player = Player::default();
                 if !sent.release(windows::send) {
@@ -117,6 +155,7 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
         let focus = windows::foreground();
         if previous != focus || router.stale.load(Ordering::Acquire) {
             pending = None;
+            shifts.clear();
             player = Player::default();
             if !sent.release(windows::send) {
                 router.fail();
@@ -144,11 +183,18 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
 
         let now = start.elapsed().as_millis() as u64;
         let starting = matches!(pending, Some(Event::Input(_, _, Action::Macro(_), true)));
-        // Hook klawiatury dostarcza F12 zdarzeniowo. Dla samej myszy
-        // sprawdzamy tylko F12 i wyłącznie w trakcie odtwarzania lub trzymania.
+        // A purely analogue profile can have no keyboard hook at all.
+        // Keep the emergency pause available during analogue output too.
         if !keyboard_hook
-            && (starting || !sent.held.is_empty() || player.deadline().is_some())
             && now >= next_pause_check
+            && (starting
+                || has_axes
+                || !sent.held.is_empty()
+                || player.deadline().is_some()
+                || !shifts.is_empty()
+                || router.state.lock().unwrap().slots.iter().any(|s| {
+                    s.latched || s.stroke.is_some() || s.pressed.contains(&Some(Action::Layer))
+                }))
         {
             next_pause_check = now + 50;
             if unsafe { GetAsyncKeyState(i32::from(PAUSE_KEY)) } < 0 {
@@ -160,6 +206,13 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
             if matches!(event, Event::Reset(_)) && (!linked || !executable.is_empty()) {
                 osd.profiles(&executable, profiles(router));
             }
+            shift(&mut shifts, router, event, |device, dpi| {
+                if current(router, focus) {
+                    crate::dpi_shift::press(device, dpi)
+                } else {
+                    None
+                }
+            });
             play(event, &router.targets, &mut player, now);
         }
         osd.refresh();
@@ -185,4 +238,7 @@ pub(super) fn run(router: &Router, inbox: Receiver<Event>, keyboard_hook: bool) 
     if !sent.release(windows::send) {
         router.fail();
     }
+    router.focus(None, "", &inbox);
+    drop(shifts);
+    crate::dpi_shift::drain();
 }

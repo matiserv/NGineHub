@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::{
-    GetRawInputData, GetRawInputDeviceInfoW, GetRegisteredRawInputDevices, HRAWINPUT, RAWINPUT,
-    RAWINPUTDEVICE, RAWINPUTHEADER, RAWKEYBOARD, RAWMOUSE, RID_INPUT, RIDEV_DEVNOTIFY,
-    RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_DEVICENAME, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE,
-    RegisterRawInputDevices,
+    GetRawInputData, GetRawInputDeviceInfoW, GetRegisteredRawInputDevices, HRAWINPUT,
+    MOUSE_MOVE_ABSOLUTE, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RAWKEYBOARD, RAWMOUSE,
+    RID_INPUT, RIDEV_DEVNOTIFY, RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_DEVICENAME, RIM_TYPEKEYBOARD,
+    RIM_TYPEMOUSE, RegisterRawInputDevices,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, MSG,
@@ -28,6 +28,25 @@ const ENTRY_SIZE: u32 = size_of::<RAWINPUTDEVICE>() as u32;
 const DESKTOP: u16 = 1;
 const MOUSE: u16 = 2;
 const KEYBOARD: u16 = 6;
+
+// RGB and recorders share this Raw Input window. In the common case of no
+// gesture in progress discard pure movement before locking or resolving USB.
+static TRACKING: AtomicUsize = AtomicUsize::new(0);
+
+pub(in crate::bindings) struct Motion(());
+
+impl Motion {
+    pub(in crate::bindings) fn start() -> Self {
+        TRACKING.fetch_add(1, Ordering::Relaxed);
+        Self(())
+    }
+}
+
+impl Drop for Motion {
+    fn drop(&mut self) {
+        TRACKING.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 type Callback = Box<dyn FnMut(Option<&str>, Event, u32) + Send>;
 
@@ -53,6 +72,20 @@ pub struct Raw {
 }
 
 impl Raw {
+    pub(in crate::bindings) fn profile(
+        mouse: bool,
+        mut receive: impl FnMut(&str, Event) + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::subscribe(
+            if mouse { MOUSE } else { KEYBOARD },
+            Box::new(move |device, event, _| {
+                if let Some(id) = device {
+                    receive(id, event);
+                }
+            }),
+        )
+    }
+
     pub fn start(
         mouse: bool,
         mut on_input: impl FnMut(&str, u16, bool) + Send + 'static,
@@ -195,7 +228,6 @@ impl Window {
     fn handle(&mut self, message: &MSG, clients: &Mutex<Vec<Listener>>) {
         if message.hwnd == self.handle && message.message == WM_INPUT {
             if let Some(packet) = read(message.lParam, self.usage) {
-                // Ruch bez wciśnięcia przycisku nie wymaga blokad, alokacji ani skanu USB.
                 let device = packet.header.hDevice;
                 let id = self
                     .devices
@@ -203,23 +235,36 @@ impl Window {
                     .or_insert_with(|| instance(device));
                 let mut listeners = clients.lock().unwrap();
                 decode(&packet, |event| {
-                    listeners.retain_mut(|listener| {
-                        catch_unwind(AssertUnwindSafe(|| {
-                            (listener.callback)(id.as_deref(), event, message.time);
-                        }))
-                        .is_ok()
-                    });
+                    notify(&mut listeners, id.as_deref(), event, message.time)
                 });
             }
             // Zwalnia pamięć należącą do komunikatu pierwszoplanowego.
             unsafe { DefWindowProcW(self.handle, WM_INPUT, message.wParam, message.lParam) };
         } else {
-            if message.hwnd == self.handle && message.message == WM_INPUT_DEVICE_CHANGE {
-                self.devices.remove(&(message.lParam.0 as usize));
+            if message.hwnd == self.handle
+                && message.message == WM_INPUT_DEVICE_CHANGE
+                && let Some(Some(id)) = self.devices.remove(&(message.lParam.0 as usize))
+            {
+                notify(
+                    &mut clients.lock().unwrap(),
+                    Some(&id),
+                    Event::Removed,
+                    message.time,
+                );
             }
             unsafe { DispatchMessageW(message) };
         }
     }
+}
+
+fn notify(listeners: &mut Vec<Listener>, id: Option<&str>, event: Event, time: u32) {
+    listeners.retain_mut(|listener| {
+        catch_unwind(AssertUnwindSafe(|| (listener.callback)(id, event, time))).is_ok()
+    });
+}
+
+fn relative(mouse: &RAWMOUSE) -> bool {
+    mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0 == 0 && (mouse.lLastX != 0 || mouse.lLastY != 0)
 }
 
 impl Drop for Window {
@@ -266,7 +311,8 @@ fn accepts(raw: &RAWINPUT, usage: u16, copied: u32) -> bool {
     if usage == MOUSE && raw.header.dwType == RIM_TYPEMOUSE.0 && payload >= size_of::<RAWMOUSE>() {
         let mouse = unsafe { raw.data.mouse };
         mouse.ulExtraInformation != OUR_INPUT
-            && unsafe { mouse.Anonymous.Anonymous.usButtonFlags } != 0
+            && (unsafe { mouse.Anonymous.Anonymous.usButtonFlags } != 0
+                || TRACKING.load(Ordering::Relaxed) != 0 && relative(&mouse))
     } else if usage == KEYBOARD
         && raw.header.dwType == RIM_TYPEKEYBOARD.0
         && payload >= size_of::<RAWKEYBOARD>()
@@ -316,7 +362,12 @@ fn decode(raw: &RAWINPUT, mut emit: impl FnMut(Event)) {
             u32::from(key.Flags) & RI_KEY_BREAK == 0,
         ));
     } else if raw.header.dwType == RIM_TYPEMOUSE.0 {
-        let buttons = unsafe { raw.data.mouse.Anonymous.Anonymous };
+        let mouse = unsafe { raw.data.mouse };
+        if relative(&mouse) && TRACKING.load(Ordering::Relaxed) != 0 {
+            // Count the last movement in the packet before resolving a release.
+            emit(Event::Motion(mouse.lLastX, mouse.lLastY));
+        }
+        let buttons = unsafe { mouse.Anonymous.Anonymous };
         let flags = u32::from(buttons.usButtonFlags);
         for (vk, down, up) in BUTTONS {
             if flags & down != 0 {
@@ -444,6 +495,24 @@ mod tests {
         assert!(!accepts(&mouse(0, 0, 0), MOUSE, size));
         packet.header.hDevice = HANDLE::default();
         assert!(!accepts(&packet, MOUSE, size));
+    }
+
+    #[test]
+    fn only_relative_hardware_motion_counts_and_the_last_packet_precedes_release() {
+        let _demand = Motion::start();
+        let mut moved = mouse(0, 0, 0);
+        moved.data.mouse.lLastX = 50;
+        assert!(accepts(&moved, MOUSE, moved.header.dwSize));
+        let mut last = mouse(0x80, 0, 0);
+        last.data.mouse.lLastY = -120;
+        let mut events = vec![];
+        decode(&last, |event| events.push(event));
+        assert_eq!(events, [Event::Motion(0, -120), Event::Button(5, false)]);
+        moved.data.mouse.usFlags = MOUSE_MOVE_ABSOLUTE;
+        assert!(!accepts(&moved, MOUSE, moved.header.dwSize));
+        let mut ours = mouse(0, 0, OUR_INPUT);
+        ours.data.mouse.lLastX = 99;
+        assert!(!accepts(&ours, MOUSE, ours.header.dwSize));
     }
 
     #[test]

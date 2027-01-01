@@ -1,5 +1,6 @@
 //! MAD68 HE uses the VIA usage pair, but its vendor channel has different
 //! commands. Never infer editable magnetic ranges from a zero limits reply.
+pub(crate) mod axes;
 use super::*;
 use ngine_core::{config::Rgb, device::key_name};
 
@@ -33,7 +34,7 @@ fn limit(data: &[u8], at: usize, raw: u32) -> Option<Input> {
     ))
 }
 
-pub(super) fn settings(bus: &mut dyn Link, change: Change<'_>) -> Result<Settings, Error> {
+fn version(bus: &mut dyn Link) -> Result<Vec<u8>, Error> {
     let protocol = query(bus, &[1], 1)?;
     if number(&protocol, 1) != 9 {
         return Err(Error::OtherModel);
@@ -42,6 +43,21 @@ pub(super) fn settings(bus: &mut dyn Link, change: Change<'_>) -> Result<Setting
     if version[5..7] == [0, 0] {
         return Err(Error::OtherModel);
     }
+    Ok(version)
+}
+
+fn base_map(bus: &mut dyn Link) -> Result<Vec<u8>, Error> {
+    let mut map = vec![];
+    for offset in (0..150).step_by(28) {
+        let length = (150 - offset).min(28);
+        let bytes = query(bus, &[0x12, 0, offset as u8, length as u8], 4)?;
+        map.extend_from_slice(&bytes[4..4 + length]);
+    }
+    Ok(map)
+}
+
+pub(super) fn settings(bus: &mut dyn Link, change: Change<'_>) -> Result<Settings, Error> {
+    let version = version(bus)?;
     let mut state = Settings::new(Storage::Device, Origin::Device);
     state
         .details
@@ -64,12 +80,7 @@ pub(super) fn settings(bus: &mut dyn Link, change: Change<'_>) -> Result<Setting
             Input::Colour(Rgb(light[5], light[6], light[7])),
         )
         .with(Setting::RandomColour, Input::Toggle(light[9] != 0));
-    let mut map = vec![];
-    for offset in (0..150).step_by(28) {
-        let length = (150 - offset).min(28);
-        let bytes = query(bus, &[0x12, 0, offset as u8, length as u8], 4)?;
-        map.extend_from_slice(&bytes[4..4 + length]);
-    }
+    let map = base_map(bus)?;
     let limits = query(bus, &[2, 0x96, 0x24], 3)?;
     let mut writes = vec![];
     let changed = change.map(|(b, a)| a.changed_from(b)).unwrap_or_default();

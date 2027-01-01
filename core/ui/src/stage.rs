@@ -803,7 +803,13 @@ pub(crate) fn mapped(board: Board, spots: &[Spot]) -> Vec<Placed> {
             keys.push(Placed::at(board, key, x, row.round()));
         }
     }
-    keys.sort_by(|a, b| a.row.total_cmp(&b.row).then(a.left.total_cmp(&b.left)));
+    // Przy wspólnej lewej krawędzi węższy klawisz idzie pierwszy, a szerszy się
+    // odsuwa, np. Enter za dodatkowym klawiszem układu ISO.
+    keys.sort_by(|a, b| {
+        (a.row.total_cmp(&b.row))
+            .then(a.left.total_cmp(&b.left))
+            .then(a.width.total_cmp(&b.width))
+    });
     for n in 1..keys.len() {
         let (before, after) = keys.split_at_mut(n);
         let (a, b) = (&mut before[n - 1], &mut after[0]);
@@ -1197,6 +1203,8 @@ pub(crate) const INSET: f32 = 22.;
 /// Przekrój przełącznika klawisza. Wszystkie wartości to część pełnego skoku.
 pub(crate) struct Travel {
     pub actuation: f32,
+    pub secondary: Option<f32>,
+    pub sample: Option<f32>,
     pub top: f32,
     pub bottom: f32,
     pub press: Option<f32>,
@@ -1222,10 +1230,33 @@ pub(crate) fn travel(key: Travel) -> impl IntoElement {
             let cap = y(key.actuation);
             block(-52., 104., cap - px(16.), cap - px(2.), rgb(STEEL));
             block(-84., 168., cap - px(1.5), cap + px(1.5), rgb(ACCENT));
-            for (x, span, colour) in [(92., key.press, ACCENT), (106., key.release, CHAT)] {
-                if let Some(span) = span {
-                    block(x, 8., y(key.actuation - span), cap, rgb(colour));
-                }
+            if let Some(second) = key.secondary {
+                block(
+                    -84.,
+                    168.,
+                    y(second) - px(1.),
+                    y(second) + px(1.),
+                    rgb(GOOD),
+                );
+            }
+            if let Some(sample) = key.sample {
+                block(
+                    -64.,
+                    128.,
+                    y(sample) - px(2.),
+                    y(sample) + px(2.),
+                    rgb(TEXT),
+                );
+            }
+            // RT distances are relative to the last reversal, not fixed depths.
+            // Anchor them near the cap, preserving the span even at either end.
+            if let Some(span) = key.press {
+                let from = key.actuation.min(1. - span);
+                block(92., 8., y(from), y(from + span), rgb(ACCENT));
+            }
+            if let Some(span) = key.release {
+                let to = key.actuation.max(span);
+                block(106., 8., y(to - span), y(to), rgb(CHAT));
             }
         },
     )

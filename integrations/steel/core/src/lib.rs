@@ -123,6 +123,11 @@ pub enum Command {
     },
     /// AudioNGine requests the physical ChatMix dial only while it is selected.
     MonitorDial,
+    /// Volatile and valid only for the lifetime of this IPC connection.
+    DpiShift {
+        instance: String,
+        dpi: u16,
+    },
     SelectMouse(String),
     /// Odczyt albo zapis ustawień jednego egzemplarza.
     Device(Request),

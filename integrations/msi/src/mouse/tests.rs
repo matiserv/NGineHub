@@ -10,6 +10,44 @@ use super::*;
 /// Testy, które zmieniają światła, mają własne numery.
 const ID: &str = "mouse";
 
+#[test]
+fn dpi_shift_uses_live_stage_only_and_restores_before_a_manual_save() {
+    let mut mouse = Versa::new();
+    let id = "live-versa";
+    let before = read(&mut mouse, id).unwrap();
+    let _hold = shift::press(&mut mouse, id, 760, || true).unwrap().unwrap();
+    assert_eq!(mouse.writes, [(0, 6, vec![2])]);
+    let after = changed(&before, &[(Setting::PollingRate, Value::Number(500))]);
+    write(&mut mouse, id, &before, &after).unwrap();
+    assert_eq!(
+        mouse.writes,
+        [
+            (0, 6, vec![2]),
+            (0, 6, vec![4]),
+            (0, 9, vec![2]),
+            (0, 2, vec![])
+        ]
+    );
+    shift::before_save(&mut mouse, id).unwrap();
+    assert_eq!(mouse.writes.len(), 4);
+}
+
+#[test]
+fn dpi_shift_detects_manual_versa_stage_profile_and_axis_changes() {
+    let id = "manual-versa";
+    for (field, bytes) in [
+        ((6, 0), vec![3]),
+        ((4, 0), vec![2]),
+        ((7, 1), vec![1, 0, 4, 0, 5]),
+    ] {
+        let mut mouse = Versa::new();
+        let _hold = shift::press(&mut mouse, id, 400, || true).unwrap().unwrap();
+        mouse.values.insert(field, bytes);
+        shift::before_save(&mut mouse, id).unwrap();
+        assert_eq!(mouse.writes, [(0, 6, vec![1])]);
+    }
+}
+
 /// Mysz w pamięci. Zna tylko ramki widziane na nagraniu i odrzuca pozostałe.
 struct Versa {
     values: HashMap<(u8, u8), Vec<u8>>,

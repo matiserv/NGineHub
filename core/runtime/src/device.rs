@@ -4,7 +4,9 @@
 pub mod balance;
 pub mod history;
 mod names;
+pub mod switches;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -22,6 +24,8 @@ pub enum Topic {
     Sensitivity,
     Response,
     Sticks,
+    /// Nie ma własnych ustawień. Zakładka opisuje też, czemu kalibracji nie ma.
+    Calibration,
     Vibration,
     Lighting,
     GameMode,
@@ -41,6 +45,7 @@ impl Topic {
             Self::Sensitivity => t!("device.topic.sensitivity"),
             Self::Response => t!("device.topic.response"),
             Self::Sticks => t!("pad.topic.sticks"),
+            Self::Calibration => t!("pad.topic.calibration"),
             Self::Vibration => t!("pad.topic.vibration"),
             Self::Lighting => t!("device.topic.lighting"),
             Self::GameMode => t!("device.topic.game_mode"),
@@ -101,6 +106,8 @@ pub enum Magnetic {
     Delay,
     Macro(u8, Step),
     Socd,
+    SocdPartner,
+    SocdBottom,
 }
 
 /// Jedno z czterech działań DKS.
@@ -162,6 +169,8 @@ impl Magnetic {
             Self::Macro(n, Step::Event) => t!("device.magnetic.event", n),
             Self::Macro(n, Step::Pause) => t!("device.magnetic.pause", n),
             Self::Socd => "SOCD".into(),
+            Self::SocdPartner => t!("device.socd.partner").into(),
+            Self::SocdBottom => t!("device.socd.bottom").into(),
         }
     }
 
@@ -524,6 +533,7 @@ impl Setting {
                 | Self::Magnetic(
                     _,
                     Magnetic::Dks(_, Stroke::Key)
+                        | Magnetic::SocdPartner
                         | Magnetic::HoldKey
                         | Magnetic::TapKey
                         | Magnetic::Output
@@ -660,6 +670,12 @@ impl Setting {
             | Self::SleepTime
             | Self::LowBatteryWarning => Topic::Power,
         }
+    }
+
+    /// Zmienia to, czym świeci urządzenie, a nie jego działanie.
+    pub(crate) fn is_light(self) -> bool {
+        self.topic() == Topic::Lighting
+            || matches!(self, Self::KeyColour(_) | Self::MatrixColour(..))
     }
 
     pub fn label(self) -> String {
@@ -887,6 +903,10 @@ pub struct Choice {
 }
 
 impl Choice {
+    pub fn caption(&self) -> &'static str {
+        crate::i18n::label(self.label)
+    }
+
     pub fn list(items: &[(u32, &'static str)]) -> Arc<[Self]> {
         items
             .iter()
@@ -1088,6 +1108,8 @@ pub struct Settings {
     pub battery_percent: Option<u8>,
     pub charging: Option<bool>,
     pub profiles: Option<Profiles>,
+    /// Existing opposing pairs reported by the keyboard. The first key owns the mode control.
+    pub socd_pairs: Vec<[u16; 2]>,
     /// Odczyty informacyjne. Nie należą do kontrolek ani do historii zmian.
     pub details: Vec<(String, String)>,
     /// Fizyczny bank, gdy numer na liście jest zmienny albo lista jest ukryta.
@@ -1121,6 +1143,7 @@ impl Settings {
             battery_percent: None,
             charging: None,
             profiles: None,
+            socd_pairs: Vec::new(),
             details: Vec::new(),
             physical_profile: None,
             persisted: Vec::new(),
@@ -1177,6 +1200,13 @@ impl Settings {
         })
     }
 
+    /// Wszystkie kontrolki, także sprzężone osie.
+    pub fn controls(&self) -> impl Iterator<Item = (Setting, &Input)> {
+        self.controls
+            .iter()
+            .map(|(setting, input)| (*setting, input))
+    }
+
     /// Karty z kontrolkami w stałej kolejności.
     pub fn topics(&self) -> Vec<(Topic, Vec<(Setting, &Input)>)> {
         let mut topics: Vec<(Topic, Vec<(Setting, &Input)>)> = Vec::new();
@@ -1205,17 +1235,21 @@ impl Settings {
 
     /// Odtwarzanie ma osobną wartość dla każdej osi, także po ich wyrównaniu.
     fn set_axis(&mut self, setting: Setting, value: Value) -> bool {
+        let Ok(at) = self.position(setting) else {
+            return false;
+        };
+        self.controls[at].1.accept(value)
+    }
+
+    /// The order maintained by with() is also the index for switch groups.
+    /// A large keyboard can expose thousands of controls per frame.
+    fn position(&self, setting: Setting) -> Result<usize, usize> {
         self.controls
-            .iter_mut()
-            .find(|(other, _)| *other == setting)
-            .is_some_and(|(_, input)| input.accept(value))
+            .binary_search_by_key(&setting, |(key, _)| *key)
     }
 
     pub fn value(&self, setting: Setting) -> Option<Value> {
-        self.controls
-            .iter()
-            .find(|(other, _)| *other == setting)
-            .map(|(_, input)| input.value())
+        self.input(setting).map(Input::value)
     }
 
     /// Kontrolki jednego przełącznika razem z ich zakresami.
@@ -1226,9 +1260,7 @@ impl Settings {
     }
 
     pub fn input(&self, setting: Setting) -> Option<&Input> {
-        let mut all = self.controls.iter();
-        all.find(|(other, _)| *other == setting)
-            .map(|(_, input)| input)
+        Some(&self.controls[self.position(setting).ok()?].1)
     }
 
     pub fn number(&self, setting: Setting) -> Option<u32> {
@@ -1346,6 +1378,8 @@ pub enum Error {
     LastLeftClick,
     /// Przerwa w zasilaniu w trakcie zapisu mogłaby uszkodzić urządzenie.
     LowBattery,
+    /// Urządzenie trzeba najpierw zaktualizować w programie producenta.
+    OldFirmware,
 }
 
 impl Error {
@@ -1366,6 +1400,7 @@ impl Error {
             Self::NoRoom => t!("device.error.no_room"),
             Self::LastLeftClick => t!("device.error.last_left_click"),
             Self::LowBattery => t!("pad.error.low_battery"),
+            Self::OldFirmware => t!("pad.error.old_firmware"),
         }
     }
 }
@@ -1375,6 +1410,19 @@ pub trait Connection: Send + Sync + 'static {
     /// Protokół nie zna świateł, więc karta może dołączyć efekty z OpenRGB.
     fn lacks_lighting(&self) -> bool {
         false
+    }
+
+    /// Urządzenie przyjmuje kolory bez zapisu, choć na razie może pokazywać
+    /// inny efekt. Strona nie pyta wtedy o zgodę na zapisywanie animacji.
+    fn paints_live(&self) -> bool {
+        false
+    }
+
+    /// Położenie klawiszy klawiatury, znane bez rozmowy z urządzeniem. Potrzebne,
+    /// gdy program nie steruje jej diodami. Bez potwierdzonego układu zwróć
+    /// `None`, a strona pokaże listę.
+    fn keyboard_shape(&self) -> Option<crate::lights::Shape> {
+        None
     }
 
     /// Dostępność podglądu sprawdzana bez operacji wejścia i wyjścia.
@@ -1511,10 +1559,33 @@ pub fn exclusive(instance: &str) -> Result<Exclusive, Error> {
     exclusive_for(instance, Duration::from_secs(2))
 }
 
+thread_local! {
+    /// Urządzenie, któremu ten wątek wysyła właśnie klatkę zwykłym zapisem.
+    static OWN_FRAME: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Klatka, która sama jest zapisem ustawień. Część integracji bierze przy nim
+/// `exclusive`, a bez tego czekałaby na koniec klatki, którą właśnie wysyła.
+pub(crate) fn within_frame<T>(instance: &str, run: impl FnOnce() -> T) -> T {
+    struct Reset(Option<String>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OWN_FRAME.set(self.0.take());
+        }
+    }
+    let _reset = Reset(OWN_FRAME.replace(Some(instance.to_lowercase())));
+    run()
+}
+
 fn exclusive_for(instance: &str, patience: Duration) -> Result<Exclusive, Error> {
     let saving = lent::saving(instance).map_err(|_| Error::Recorded)?;
     // Klucze świateł mają małe litery.
     let instance = instance.to_lowercase();
+    let is_own = OWN_FRAME.with_borrow(|own| own.as_ref() == Some(&instance));
+    let others: fn(&Gate) -> bool = match is_own {
+        true => |gate| gate.frames > 1,
+        false => |gate| gate.frames > 0,
+    };
     {
         let mut gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
         gates.entry(instance.clone()).or_default().exclusive += 1;
@@ -1522,7 +1593,7 @@ fn exclusive_for(instance: &str, patience: Duration) -> Result<Exclusive, Error>
     // Strażnik zwolni też rezerwację i licznik przy przekroczeniu czasu.
     let turn = Exclusive(instance, saving);
     let deadline = Instant::now() + patience;
-    let (gates, clear) = wait_while(&turn.0, patience, |gate| gate.frames > 0);
+    let (gates, clear) = wait_while(&turn.0, patience, others);
     let settled = gates.get(&turn.0).and_then(|gate| gate.settled);
     drop(gates);
     if !clear || settled.is_some_and(|at| at > deadline) {

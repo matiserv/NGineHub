@@ -43,6 +43,29 @@ Before writing, the integration compares the active profile from the info block 
 
 Key colors use four bytes per key: its number, red, green and blue. The page shows them only with the per-key effect and only if every entry carries its own number or is empty. After a color change the lighting block is sent again, because the keyboard shows new colors only once the effect is selected.
 
+## Live colors
+
+Command `32` shows colors without storing them. The data is a list of four-byte entries: the key's number, red, green and blue, with the same numbers as the key color block. Fn is `85`. Full-size keyboards also have the calculator key, `120` or `96` depending on the model, and the volume keys `15`, `14` and `13`. Byte 5 of the header is 0, and every packet is acknowledged like any other.
+
+The colors cover the stored effect. About a second after the last frame the keyboard returns to that effect on its own, so a still picture is repeated every 500 ms and releasing control sends nothing. A packet gets three attempts of 50 ms. A keyboard that does not answer shows an error in RGB studio, and nothing else is sent to it.
+
+Two sources agree on this command. The configurator at app.darkproject.eu uses it over the cable for its music mode, about every 50 ms, without changing the stored effect. The [SignalRGB plugin for the WEIKAV NUT87](https://github.com/hceve520/signalrgb-weikav-nut87) uses the same collection, packets and key numbers. Its author checked on hardware that the frames stay in RAM. We have not seen it work on a Dark Project keyboard yet.
+
+DarkNGine uses it on color keyboards. NubiNGine waits for a result from real hardware.
+
+### Through the 2.4 GHz receiver
+
+The receiver has its own commands. The frame carries no key numbers, only colors in RGB565, high byte first, in the order of the keys: row by row from the left, with Fn and the media keys in their places. The tall ISO Enter belongs to the upper of its two rows.
+
+| Keyboard | Packet |
+| --- | --- |
+| 64-byte reports and byte 31 of the device information equal to 1 | `AA 3C`, length, offset (low, high), 0, last packet, 0, then up to 56 bytes of colors |
+| any other | `AA 35`, packet number from 0, 0, then colors up to the end of the report, padded with zeros |
+
+The configurator waits 10 ms for an answer and does not mind when there is none. We do the same. After 20 silent frames we ask for the device information, and a keyboard that does not answer is treated as asleep. The receiver also reports it by itself: `55 FC 04` means disconnected and `55 FC 06` asleep. RGB studio then closes the keyboard and tries again every five seconds, so the colors return after it wakes up. Frames go out at most every 50 ms, because the same link carries key presses.
+
+The source is the code of app.darkproject.eu. Its page does not offer the music mode for Dark Project receivers, so the keyboard may ignore these commands. Nobody has checked them on hardware.
+
 ## Key actions
 
 A key action takes four bytes. Zeros mean the factory action.

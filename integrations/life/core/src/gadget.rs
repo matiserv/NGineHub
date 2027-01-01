@@ -64,6 +64,9 @@ pub struct Gadget {
     pub firmware: String,
     pub battery: Option<Battery>,
     pub dpi: Option<Dial>,
+    /// Bieżące połączenie obsługuje chwilowe DPI bez zmiany trybu i profilu.
+    #[serde(default)]
+    pub dpi_shift: bool,
     /// Raporty na sekundę.
     pub rate: Option<Dial>,
     pub brightness: Option<Span>,

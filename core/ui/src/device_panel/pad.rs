@@ -11,7 +11,7 @@ use ngine_core::{
     device::{Error, Hand, Setting, Topic},
     gamepad::{Buttons, Marks, Motor, Reach, State, Step, Tilt, Tuning, Undo},
     i18n::decimal,
-    t,
+    t, trace,
 };
 
 use super::{
@@ -164,8 +164,15 @@ impl Panel {
         connection.is_some_and(|connection| connection.gamepad().is_some())
     }
 
+    fn sees(&self, wanted: &[Topic]) -> bool {
+        let Some(Tab::Topic(topic)) = self.current_tab() else {
+            return false;
+        };
+        self.shown && !self.show_preview && wanted.contains(&topic)
+    }
+
     fn sees_pad(&self) -> bool {
-        self.shown && !self.show_preview && self.current_tab() == Some(Tab::Topic(Topic::Sticks))
+        self.sees(&[Topic::Sticks, Topic::Calibration])
     }
 
     /// Woła to każde rysowanie strony, więc drugi podgląd nie może ruszyć.
@@ -292,6 +299,17 @@ impl Panel {
             lasts: true,
             order: Order::Wait,
         };
+        let address = crate::report::address(&self.device.instance, self.device.kind).to_owned();
+        let note = move |outcome: Result<&str, Error>| match outcome {
+            Ok(text) => trace::note(
+                "device",
+                format_args!("{address} calibration {tuning:?} {text}"),
+            ),
+            Err(error) => trace::error(
+                "device",
+                format_args!("{address} calibration {tuning:?} failed with {error:?}"),
+            ),
+        };
         cx.spawn(async move |panel, cx| {
             let opened = cx
                 .background_spawn(async move {
@@ -302,6 +320,7 @@ impl Panel {
             let mut session = match opened {
                 Ok(session) => session,
                 Err(error) => {
+                    note(Err(error));
                     let _ = panel.update(cx, |panel, cx| {
                         panel.pad.end(started, Err(error));
                         cx.notify();
@@ -314,7 +333,8 @@ impl Panel {
                     if panel.pad.enter(session.step(), session.lasts()) {
                         cx.notify();
                     }
-                    match panel.sees_pad() && started.elapsed() < LONGEST {
+                    // Wyjście z zakładki przerywa kalibrację.
+                    match panel.sees(&[Topic::Calibration]) && started.elapsed() < LONGEST {
                         true => panel.pad.order(started),
                         false => None,
                     }
@@ -322,6 +342,7 @@ impl Panel {
                 match order.ok().flatten() {
                     None | Some(Order::Stop) => {
                         cx.background_spawn(async move { drop(session) }).await;
+                        note(Ok("stopped"));
                         break Ok(t!("pad.tune.abandoned"));
                     }
                     Some(Order::Keep) => {
@@ -330,6 +351,7 @@ impl Panel {
                             false => t!("pad.tune.kept_for_now"),
                         };
                         let kept = cx.background_spawn(async move { session.keep() }).await;
+                        note(kept.map(|()| "kept"));
                         break kept.map(|()| text);
                     }
                     Some(Order::Advance) => {
@@ -341,6 +363,7 @@ impl Panel {
                             .await;
                         session = returned;
                         if let Err(error) = step {
+                            note(Err(error));
                             cx.background_spawn(async move { drop(session) }).await;
                             break Err(error);
                         }
@@ -363,6 +386,7 @@ impl Panel {
                             }
                             Ok(None) => {}
                             Err(error) => {
+                                note(Err(error));
                                 cx.background_spawn(async move { drop(session) }).await;
                                 break Err(error);
                             }
@@ -402,8 +426,8 @@ impl Panel {
         .detach();
     }
 
-    /// Podgląd, próba wibracji i kalibracja. Zwykłe ustawienia gałek stoją pod
-    /// nimi, na tej samej zakładce.
+    /// Podgląd i próba wibracji. Zwykłe ustawienia gałek stoją pod nimi, na tej
+    /// samej zakładce.
     pub(super) fn pad_page(&self, cx: &mut Context<Self>) -> gpui::Div {
         let connection = self.device.connection.as_ref();
         let Some(pad) = connection.and_then(|connection| connection.gamepad()) else {
@@ -412,9 +436,21 @@ impl Panel {
         let marks = pad.marks();
         let page = column()
             .gap_4()
-            .child(self.pad_state(marks, pad.buttons(), cx));
+            .child(self.pad_state(marks, Some(pad.buttons()), cx));
         page.children(self.pad_motors(pad.motors(), cx))
-            .children(self.pad_tuning(pad, cx))
+    }
+
+    /// Ma ją każdy pad. Bez kalibracji zakładka mówi, czemu jej nie ma.
+    pub(super) fn pad_calibration(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let connection = self.device.connection.as_ref();
+        let Some(pad) = connection.and_then(|connection| connection.gamepad()) else {
+            return column();
+        };
+        let can_tune = !pad.tunings().is_empty() && pad.tuning_blocked().is_none();
+        column()
+            .gap_4()
+            .child(self.pad_tuning(pad, cx))
+            .children(can_tune.then(|| self.pad_state(pad.marks(), None, cx)))
     }
 
     /// Ustawienia gałek i spustów, osobno dla każdej strony.
@@ -502,7 +538,8 @@ impl Panel {
         column().gap_4().children(keys).children(rest)
     }
 
-    fn pad_state(&self, marks: Marks, all: Buttons, cx: &mut Context<Self>) -> gpui::Div {
+    /// Bez `all` pokazuje same gałki, bo tylko one są potrzebne przy kalibracji.
+    fn pad_state(&self, marks: Marks, all: Option<Buttons>, cx: &mut Context<Self>) -> gpui::Div {
         let is_checking = matches!(
             self.pad.tune,
             Tune::Running {
@@ -510,7 +547,10 @@ impl Panel {
                 ..
             }
         );
-        let page = card(t!("pad.test"));
+        let page = card(match all {
+            Some(_) => t!("pad.test"),
+            None => t!("pad.tune.live"),
+        });
         let (is_heard, trouble) = match &self.pad.watch {
             _ if self.pad.is_tuning() => (self.pad.state.sticks.iter().any(Option::is_some), None),
             Watch::On { heard, .. } => (*heard, None),
@@ -536,10 +576,10 @@ impl Panel {
             ngine_core::gamepad::Button::RightTrigger,
         ];
         let triggers = (0..2).filter_map(|side| {
-            let value = state.triggers[side]?;
+            let value = state.triggers[side].filter(|_| all.is_some())?;
             Some(trigger(sides[side].label(marks), value))
         });
-        let buttons = all.iter().map(|button| {
+        let buttons = all.into_iter().flat_map(Buttons::iter).map(|button| {
             let is_down = state.buttons.has(button);
             let was_down = self.pad.tried.has(button);
             let (back, text) = if is_down {
@@ -578,7 +618,10 @@ impl Panel {
             true => t!("pad.test.hint"),
             false => t!("pad.test.waiting"),
         };
-        let has_advice = is_checking || !self.pad.is_tuning();
+        let has_advice = match is_heard && all.is_none() {
+            true => false,
+            false => is_checking || !self.pad.is_tuning(),
+        };
         page.children(has_advice.then(|| hint(advice)))
             .children(is_heard.then(|| {
                 row()
@@ -615,17 +658,15 @@ impl Panel {
         &self,
         pad: &dyn ngine_core::gamepad::Gamepad,
         cx: &mut Context<Self>,
-    ) -> Option<gpui::Div> {
+    ) -> gpui::Div {
         let tunings = pad.tunings();
         let blocked = pad.tuning_blocked();
-        if tunings.is_empty() && blocked.is_none() {
-            return None;
-        }
         let page = card(t!("pad.tune"));
-        if let Some(reason) = blocked {
-            return Some(page.child(hint(reason)));
+        if let Some(reason) = blocked.or_else(|| tunings.is_empty().then(|| t!("pad.tune.none"))) {
+            return page.child(hint(reason));
         }
-        let is_free = !self.busy() && !self.is_changed() && self.pad.pulsing.is_none();
+        let is_changed = self.is_changed();
+        let is_free = !self.busy() && !is_changed && self.pad.pulsing.is_none();
         let choose = |page: gpui::Div, cx: &mut Context<Self>| {
             let mut buttons: Vec<_> = tunings
                 .iter()
@@ -642,7 +683,8 @@ impl Panel {
                 };
                 buttons.push(button("pad-reset", undo.label(), is_free, cx, ask));
             }
-            page.child(row().flex_wrap().gap_2().children(buttons))
+            page.children(is_changed.then(|| hint(t!("pad.tune.unsaved"))))
+                .child(row().flex_wrap().gap_2().children(buttons))
         };
         let cancel = |cx: &mut Context<Self>| {
             let label = t!("device.history.cancel");
@@ -661,7 +703,7 @@ impl Panel {
                 panel.pad.give(order);
             })
         };
-        Some(match &self.pad.tune {
+        match &self.pad.tune {
             Tune::Idle => choose(page.child(hint(t!("pad.tune.intro"))), cx),
             Tune::Asked(tuning) => {
                 let tuning = *tuning;
@@ -743,8 +785,14 @@ impl Panel {
             }
             Tune::Resetting => page.child(hint(t!("pad.tune.opening"))),
             Tune::Ended(Ok(text)) => choose(page.child(hint(*text).text_color(rgb(GOOD))), cx),
-            Tune::Ended(Err(error)) => choose(page.child(warning(error.message())), cx),
-        })
+            Tune::Ended(Err(error)) => {
+                let text = match error {
+                    Error::OtherModel => t!("pad.tune.other"),
+                    error => error.message(),
+                };
+                choose(page.child(warning(text)), cx)
+            }
+        }
     }
 }
 

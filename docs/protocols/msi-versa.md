@@ -22,6 +22,8 @@ A reply repeats the header and the data. The mouse sometimes repeats its previou
 
 A moving mouse replies in about 4 ms and a resting one in 13 ms. A resting mouse loses about one reply in seven when the next command follows at once, and none when commands start 20 ms apart. A mouse that is about to sleep took up to 0.7 s in the recording. The app keeps the 20 ms spacing and waits longer with each attempt.
 
+The radio link of a resting mouse takes one command per 14 ms and drops the rest. We sent DPI changes without waiting for replies and read them back: 24 of 24 arrived when sent every 14 ms, 18 every 10 ms, 12 every 7 ms and 6 every 3 ms. The reply comes one slot later, so waiting for it is not needed to keep this pace.
+
 ## Commands
 
 | Group and command | Data |
@@ -92,7 +94,10 @@ The dock can be read, but its reply is damaged. It loses the green part of both 
 - Before a write the app checks that nothing changed in the meantime. After the write it stores the settings and reads them back.
 - Any button can be changed, but at least one button other than the wheel must stay the left click. Otherwise nothing is sent.
 - Live colours never use the store command. When the app stops lighting a device, it sends back the last stored effect.
-- One colour on the whole mouse takes one command. Different zones take two commands each, and only changed zones are sent.
+- One colour on the whole mouse takes one command. Different zones take two commands each, so a full picture of three zones needs six slots, about 90 ms.
+- While the picture moves, the app sends one command per 15 ms and does not wait for replies or repeat anything, because the next frame brings newer colours. Zones that differ by no more than 12 steps from their average move as one colour. Otherwise each frame updates the zone that is most out of date.
+- When the picture stops, every zone gets its exact colour, with a reply and repeats. After about a second without any reply the mouse counts as asleep.
+- Finding and opening the mouse takes about 350 ms, so the battery reading opens it before it takes its turn. Otherwise the lights would stop for half a second every minute.
 - A still picture is repeated every 10 seconds, because a device that was asleep may return to its own effect.
 - A battery level of 0 is treated as no reading.
 - The low battery warning belongs to MSI Center, not to the mouse.

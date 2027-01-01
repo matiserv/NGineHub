@@ -347,6 +347,41 @@ fn guessed(told: Data) -> Data {
 
 type Packet = (Command, Vec<u8>);
 
+/// Cały obraz: jeden kolor wszędzie albo strefa po strefie.
+fn packets(colours: &[Rgb]) -> Vec<Packet> {
+    match colours {
+        [first, rest @ ..] if rest.iter().all(|colour| colour == first) => {
+            vec![(Command::Light, steady(*first).to_vec())]
+        }
+        _ => {
+            let zones = colours.iter().enumerate();
+            zones.flat_map(|(n, c)| zone_packets(n, *c)).collect()
+        }
+    }
+}
+
+fn zone_packets(index: usize, colour: Rgb) -> Vec<Packet> {
+    let (_, code, _) = ZONES[index];
+    vec![
+        (Command::Zone, vec![code]),
+        (Command::ZoneLight, steady_zone(colour)),
+    ]
+}
+
+/// Największa różnica składowej.
+fn distance(Rgb(r, g, b): Rgb, Rgb(r2, g2, b2): Rgb) -> u8 {
+    r.abs_diff(r2).max(g.abs_diff(g2)).max(b.abs_diff(b2))
+}
+
+fn average(colours: &[Rgb]) -> Rgb {
+    let count = colours.len().max(1);
+    let mean = |part: fn(&Rgb) -> u8| {
+        let sum: usize = colours.iter().map(|colour| usize::from(part(colour))).sum();
+        ((sum + count / 2) / count) as u8
+    };
+    Rgb(mean(|c| c.0), mean(|c| c.1), mean(|c| c.2))
+}
+
 /// Urządzenie, którym świeci program. Wpis przeżywa zamknięcie uchwytu, więc
 /// następny nie weźmie naszego koloru za efekt użytkownika.
 struct Taken {
@@ -372,8 +407,10 @@ pub fn open(id: &str) -> Option<DirectLights> {
             model,
             id: usb.id.clone(),
             port: Box::new(link::open(usb).ok()?),
-            zones: None,
+            wanted: Vec::new(),
+            seen: vec![None; model.shape().spots().len()],
             sent: None,
+            silent: 0,
         }),
     })
 }
@@ -382,13 +419,36 @@ pub fn open(id: &str) -> Option<DirectLights> {
 /// powtarzamy także nieruchomy obraz.
 const REPEAT: Duration = Duration::from_secs(10);
 
+/// Po takiej przerwie obraz uznajemy za nieruchomy i wysyłamy dokładnie.
+const CALM: Duration = Duration::from_millis(250);
+/// Strefy różniące się od średniej najwyżej o tyle w ruchu świecą razem.
+/// Jedno polecenie zamiast sześciu daje 60 klatek na sekundę zamiast ośmiu.
+const CLOSE: u8 = 12;
+/// Tyle poleceń bez odpowiedzi, czyli około sekundy, to uśpiona mysz.
+const SILENT: u32 = 60;
+
+/// Co widać w strefie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Seen {
+    colour: Rgb,
+    /// Urządzenie to potwierdziło.
+    is_sure: bool,
+}
+
+/// Radio myszy przyjmuje jedno polecenie na 15 ms, a strefa potrzebuje dwóch.
+/// W ruchu klatka zmienia więc tylko najbardziej nieaktualną strefę i nie czeka
+/// na potwierdzenie, a nieruchomy obraz dochodzi do końca po kolei.
 struct Live {
     model: Model,
     id: String,
     port: Box<dyn Port>,
-    /// Kolory stref. `None`, gdy trzeba wysłać wszystkie.
-    zones: Option<[Rgb; 3]>,
+    /// Ostatnia klatka.
+    wanted: Vec<Rgb>,
+    /// `None`, gdy nie wiadomo, co świeci w strefie.
+    seen: Vec<Option<Seen>>,
     sent: Option<Instant>,
+    /// Polecenia z rzędu bez odpowiedzi.
+    silent: u32,
 }
 
 impl Live {
@@ -398,43 +458,110 @@ impl Live {
             let shown = Vec::new();
             all_taken().insert(self.id.clone(), Taken { own, silent, shown });
         }
-        let is_due = self.refresh();
-        let known = self.zones.take().filter(|_| !is_due);
-        let first = *colours.first().ok_or(Error::UnexpectedReply)?;
-        let zones: Option<[Rgb; 3]> = colours
-            .try_into()
-            .ok()
-            .filter(|_| colours.iter().any(|colour| *colour != first));
-        let (all, fresh): (Vec<Packet>, Vec<Packet>) = match zones {
-            None => {
-                let whole = vec![(Command::Light, steady(first).to_vec())];
-                (whole.clone(), whole)
-            }
-            Some(zones) => {
-                let pairs = ZONES.iter().zip(zones).enumerate();
-                let pairs = pairs.map(|(index, ((_, code, _), colour))| {
-                    let is_shown = known.is_some_and(|known| known[index] == colour);
-                    let select = (Command::Zone, vec![*code]);
-                    (
-                        is_shown,
-                        [select, (Command::ZoneLight, steady_zone(colour))],
-                    )
-                });
-                let pairs: Vec<_> = pairs.collect();
-                let fresh = pairs.iter().filter(|(is_shown, _)| !is_shown);
-                let fresh = fresh.flat_map(|(_, packets)| packets.clone()).collect();
-                (pairs.into_iter().flat_map(|(_, p)| p).collect(), fresh)
-            }
+        if self.sent.is_none_or(|sent| sent.elapsed() >= REPEAT) {
+            self.seen.fill(None);
+        }
+        let is_still = self.wanted == colours;
+        self.wanted = colours.to_vec();
+        if let Some(taken) = all_taken().get_mut(&self.id) {
+            taken.shown = packets(colours);
+        }
+        // Stacja jest na kablu i potwierdza każdy kolor po 3 ms.
+        let step = if is_still || self.model == Model::Dock {
+            self.settle()
+        } else {
+            self.hurry()
         };
+        if step.is_err() {
+            self.seen.fill(None);
+        }
+        step?;
+        self.sent = Some(Instant::now());
+        Ok(())
+    }
+
+    /// Jak daleko strefie do klatki. Nieznana jest najdalej.
+    fn distance(&self, index: usize) -> u8 {
+        let seen = self.seen[index];
+        seen.map_or(u8::MAX, |seen| distance(seen.colour, self.wanted[index]))
+    }
+
+    fn is_settled(&self, index: usize) -> bool {
+        let colour = self.wanted[index];
+        let is_sure = true;
+        self.seen[index] == Some(Seen { colour, is_sure })
+    }
+
+    fn farthest(&self, zones: impl Iterator<Item = usize>) -> Option<usize> {
+        zones.max_by_key(|index| self.distance(*index))
+    }
+
+    fn hurry(&mut self) -> Result<(), Error> {
+        let colour = average(&self.wanted);
+        let is_close = self.wanted.iter().all(|c| distance(*c, colour) <= CLOSE);
+        // Nieznana strefa może jeszcze pokazywać efekt użytkownika.
+        if is_close || self.seen.contains(&None) {
+            self.stream(Command::Light, &steady(colour))?;
+            let is_sure = false;
+            self.seen.fill(Some(Seen { colour, is_sure }));
+            return Ok(());
+        }
+        let Some(index) = self.farthest(0..self.wanted.len()) else {
+            return Ok(());
+        };
+        if self.distance(index) == 0 {
+            return Ok(());
+        }
+        let colour = self.wanted[index];
+        for (command, data) in zone_packets(index, colour) {
+            self.stream(command, &data)?;
+        }
+        let is_sure = false;
+        self.seen[index] = Some(Seen { colour, is_sure });
+        Ok(())
+    }
+
+    /// Jeden krok do dokładnego obrazu, z potwierdzeniem i powtórkami.
+    fn settle(&mut self) -> Result<(), Error> {
+        let zones = (0..self.wanted.len()).filter(|index| !self.is_settled(*index));
+        let Some(index) = self.farthest(zones) else {
+            return Ok(());
+        };
+        let colour = self.wanted[index];
+        let is_whole = self.wanted.iter().all(|other| *other == colour);
+        let fresh = if is_whole {
+            packets(&self.wanted)
+        } else {
+            zone_packets(index, colour)
+        };
+        link::forget(&mut *self.port)?;
         for (command, data) in fresh {
             link::shine(&mut *self.port, command, self.model.declared(), &data)?;
         }
-        if let Some(taken) = all_taken().get_mut(&self.id) {
-            taken.shown = all;
+        self.silent = 0;
+        let seen = Some(Seen {
+            colour,
+            is_sure: true,
+        });
+        if is_whole {
+            self.seen.fill(seen);
+        } else {
+            self.seen[index] = seen;
         }
-        self.zones = zones;
-        self.sent = Some(Instant::now());
         Ok(())
+    }
+
+    fn stream(&mut self, command: Command, data: &[u8]) -> Result<(), Error> {
+        if link::stream(&mut *self.port, command, self.model.declared(), data)? {
+            self.silent = 0;
+            return Ok(());
+        }
+        self.silent += 1;
+        if self.silent < SILENT {
+            return Ok(());
+        }
+        self.silent = 0;
+        Err(Error::Asleep)
     }
 
     fn give_back(&mut self) -> Result<(), Error> {
@@ -443,7 +570,9 @@ impl Live {
             self.model.shine(&mut *self.port, &own)?;
             all_taken().remove(&self.id);
         }
-        (self.zones, self.sent) = (None, None);
+        self.seen.fill(None);
+        self.wanted.clear();
+        self.sent = None;
         Ok(())
     }
 }
@@ -458,7 +587,15 @@ impl Output for Live {
     }
 
     fn refresh_at(&self) -> Option<Instant> {
-        self.sent.map(|sent| sent + REPEAT)
+        let zones = 0..self.wanted.len();
+        let wait = if zones.clone().all(|index| self.is_settled(index)) {
+            REPEAT
+        } else if zones.clone().all(|index| self.distance(index) <= CLOSE) {
+            CALM
+        } else {
+            Duration::ZERO
+        };
+        Some(self.sent? + wait)
     }
 
     fn release(&mut self) -> Result<(), Error> {
@@ -466,10 +603,10 @@ impl Output for Live {
         link::in_turn(&id, || self.give_back())
     }
 
-    /// Trzy strefy to sześć ramek przez radio, z którego korzysta też kursor.
+    /// Z tego samego radia korzysta też kursor.
     fn usual_pause(&self) -> Duration {
         match self.model {
-            Model::Mouse => Duration::from_millis(50),
+            Model::Mouse => Duration::from_millis(33),
             Model::Dock => Duration::from_millis(25),
         }
     }

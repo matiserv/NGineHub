@@ -7,7 +7,10 @@
 //! klawiatury, a `sensors` podgląd skoku i kalibrację. Funkcje, których nie
 //! rozumiemy w całości, zostają bez zmian.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use ngine_core::{
     config::Rgb,
@@ -15,12 +18,15 @@ use ngine_core::{
         Choice, Error, Input, Magnetic, Origin, Setting, Settings, SnapPair, Step, Storage, Topic,
         Unit, key_name,
     },
+    lights::{Shape, form::Form},
     t,
 };
 
-use super::{Family, Sensors, entries::FN, port::Port};
+use super::{Family, Sensors, entries::FN, port::Port, retention::Board as _};
 
+pub(crate) mod axes;
 mod functions;
+pub(crate) mod live;
 mod macros;
 mod sensors;
 
@@ -109,7 +115,8 @@ const DEAD_ZONE_LIMITS: std::ops::RangeInclusive<u32> = 0..=100;
 const RAPID_DEFAULT: u32 = 30;
 const MICROMETRES: u32 = 10;
 
-pub struct Gamma;
+/// Klucz egzemplarza wskazuje wynik próby, czy klawiatura zapamiętuje kolory.
+pub struct Gamma(pub String);
 
 type Data = [u8; DATA_SIZE];
 
@@ -208,21 +215,65 @@ fn read_numbers(port: &mut dyn Port, attribute: u8) -> Result<Vec<u16>, Error> {
 
 /// Klawiatura zmienia tylko klawisze z listy. Wolne miejsca wypełnia kod,
 /// którego żaden klawisz nie ma, taki sam jak w konfiguratorze.
-fn write_table(
-    port: &mut dyn Port,
-    command: u8,
-    filler: u8,
-    entries: &[[u8; 4]],
-) -> Result<(), Error> {
+fn table(filler: u8, entries: &[[u8; 4]]) -> [u8; TABLE_SIZE] {
+    let mut data = [filler; TABLE_SIZE];
+    data[0] = WRITE;
+    for (place, entry) in data[1..].as_chunks_mut::<4>().0.iter_mut().zip(entries) {
+        place.copy_from_slice(entry);
+    }
+    data
+}
+
+fn write_parameters(port: &mut dyn Port, entries: &[[u8; 4]]) -> Result<(), Error> {
     for part in entries.chunks(ENTRIES) {
-        let mut data = [filler; TABLE_SIZE];
-        data[0] = WRITE;
-        for (place, entry) in data[1..].as_chunks_mut::<4>().0.iter_mut().zip(part) {
-            place.copy_from_slice(entry);
-        }
-        send(port, command, TABLE_SIZE, &data, WRITE_DELAY)?;
+        send(port, PARAMETERS, TABLE_SIZE, &table(0, part), WRITE_DELAY)?;
     }
     Ok(())
+}
+
+fn send_colours(port: &mut dyn Port, entries: &[[u8; 4]], patience: Duration) -> Result<(), Error> {
+    let data = table(0xff, entries);
+    send(port, KEY_COLOURS, TABLE_SIZE, &data, Duration::ZERO)?;
+    settle(port, KEY_COLOURS, patience)
+}
+
+/// Zmienia kolory tylko w pamięci ulotnej. Pakiet z dokładnie jednym klawiszem
+/// firmware traktuje jako koniec edycji i zapisuje całą tabelę na stałe,
+/// dlatego samotny klawisz idzie dwa razy. Opis: docs/dark-project.md.
+fn paint(port: &mut dyn Port, entries: &[[u8; 4]]) -> Result<(), Error> {
+    for part in entries.chunks(ENTRIES) {
+        match part {
+            [only] => send_colours(port, &[*only; 2], WRITE_DELAY)?,
+            _ => send_colours(port, part, WRITE_DELAY)?,
+        }
+    }
+    Ok(())
+}
+
+/// Zapisuje kolory na stałe. Robi to dopiero ostatni klawisz, wysłany osobno,
+/// więc pamięć kasuje się raz, bez względu na liczbę zmian.
+fn save_colours(port: &mut dyn Port, entries: &[[u8; 4]]) -> Result<(), Error> {
+    let Some((last, rest)) = entries.split_last() else {
+        return Ok(());
+    };
+    paint(port, rest)?;
+    send_colours(port, &[*last], REPLY_TIME)
+}
+
+/// Czeka na potwierdzenie polecenia, ale najwyżej `patience`. Jego brak nie
+/// jest błędem, bo zapis i tak sprawdza późniejszy odczyt.
+fn settle(port: &mut dyn Port, command: u8, patience: Duration) -> Result<(), Error> {
+    let end = Instant::now() + patience;
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        match port.input(left)? {
+            Some(reply) if reply.starts_with(&[MARK]) && reply[2] == command | REPLY => {
+                return Ok(());
+            }
+            Some(_) if !left.is_zero() => {}
+            _ => return Ok(()),
+        }
+    }
 }
 
 /// Punkt zadziałania i obie martwe strefy całej klawiatury, w mikrometrach.
@@ -279,18 +330,30 @@ struct Memory {
     version: Option<String>,
 }
 
+fn read_lighting(port: &mut dyn Port) -> Result<Data, Error> {
+    let mut request = [0; LIGHTING_SIZE];
+    request[light::END] = 0xff;
+    let lighting = ask(port, LIGHTING, LIGHTING_SIZE, &request, |_| true)?;
+    let effect = lighting[light::EFFECT];
+    if (effect > HIGHEST_EFFECT && effect != PER_KEY)
+        || lighting[light::BRIGHTNESS] > 4
+        || lighting[light::SPEED] > 4
+    {
+        return Err(Error::UnexpectedReply);
+    }
+    Ok(lighting)
+}
+
+/// Tylko w tym efekcie widać kolory poszczególnych klawiszy.
+fn shows_keys(lighting: &Data) -> bool {
+    lighting[light::FLAGS] & ON_BIT != 0
+        && lighting[light::EFFECT] == PER_KEY
+        && lighting[light::BRIGHTNESS] > 0
+}
+
 impl Memory {
     fn read(port: &mut dyn Port) -> Result<Self, Error> {
-        let mut request = [0; LIGHTING_SIZE];
-        request[light::END] = 0xff;
-        let lighting = ask(port, LIGHTING, LIGHTING_SIZE, &request, |_| true)?;
-        let effect = lighting[light::EFFECT];
-        if (effect > HIGHEST_EFFECT && effect != PER_KEY)
-            || lighting[light::BRIGHTNESS] > 4
-            || lighting[light::SPEED] > 4
-        {
-            return Err(Error::UnexpectedReply);
-        }
+        let lighting = read_lighting(port)?;
         let mut layers = vec![read_numbers(port, attribute::BASE)?];
         for layer in 1..attribute::LAYERS {
             // Konfigurator nigdy o nie nie pyta, więc starszy firmware może
@@ -543,7 +606,7 @@ impl Memory {
             travel.write(port)?;
         }
         let entries = self.switch_changes(changed, after);
-        write_table(port, PARAMETERS, 0, &entries)
+        write_parameters(port, &entries)
     }
 
     /// Klawisze, które wracają do zwykłego działania. Dopiero po tym przyjmują
@@ -563,7 +626,7 @@ impl Memory {
                 entries.push([key, attribute::MODE, low, high]);
             }
         }
-        write_table(port, PARAMETERS, 0, &entries)
+        write_parameters(port, &entries)
     }
 
     /// Klawisze, których funkcja albo któreś z jej pól się zmieniło.
@@ -702,7 +765,7 @@ impl Memory {
                 [key, attribute::MODE, low, high]
             })
             .collect();
-        write_table(port, PARAMETERS, 0, &entries)
+        write_parameters(port, &entries)
     }
 }
 
@@ -731,12 +794,21 @@ fn read_version(port: &mut dyn Port) -> Result<String, Error> {
 }
 
 impl Family for Gamma {
+    fn keyboard_shape(&self) -> Option<Shape> {
+        Some(shape())
+    }
+
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
-        Ok(Memory::read(port)?.describe())
+        let memory = self.memory(port)?;
+        if let Some(version) = memory.version.clone() {
+            let ready = shows_keys(&memory.lighting);
+            live::Board::sessions().observe(&self.0, &live::Board { version }, ready);
+        }
+        Ok(memory.describe())
     }
 
     fn write(&self, port: &mut dyn Port, before: &Settings, after: &Settings) -> Result<(), Error> {
-        let mut memory = Memory::read(port)?;
+        let mut memory = self.memory(port)?;
         let now = memory.describe();
         let changed = after.changed_from(before);
         // Skrót na klawiaturze mógł zmienić to samo ustawienie, a po zmianie
@@ -776,8 +848,10 @@ impl Family for Gamma {
                 _ => {}
             }
         }
-        write_table(port, KEY_COLOURS, 0xff, &colours)?;
-        write_table(port, PARAMETERS, 0, &layers)?;
+        if !colours.is_empty() {
+            save_colours(port, &self.repaint(colours))?;
+        }
+        write_parameters(port, &layers)?;
         memory.clear_functions(port, &changed, after)?;
         if changed.iter().any(|own| own.topic() == Topic::Response) {
             memory.write_travel(port, &changed, after)?;
@@ -817,6 +891,11 @@ impl Family for Gamma {
         }
     }
 
+    fn paints_live(&self) -> bool {
+        let state = live::Board::sessions().state(&self.0);
+        state.is_some_and(|state| state.board.forgets())
+    }
+
     fn sensors(&self) -> Option<&'static Sensors> {
         Some(&sensors::SENSORS)
     }
@@ -825,7 +904,40 @@ impl Family for Gamma {
         const RESET: [u8; 3] = [0x11, 0xff, 0xff];
         // Obca elektronika za tym samym numerem nie dostanie tego polecenia.
         Memory::read(port)?;
+        live::Board::sessions().repainted(&self.0, None);
         send(port, SYSTEM, RESET.len(), &RESET, RESET_DELAY)
+    }
+}
+
+impl Gamma {
+    /// W czasie próby i animacji klawiatura oddaje nasze kolory, a strona ma
+    /// pokazać te, które wybrał użytkownik.
+    fn memory(&self, port: &mut dyn Port) -> Result<Memory, Error> {
+        let mut memory = Memory::read(port)?;
+        if let Some(own) = live::Board::sessions().own(&self.0) {
+            let mut own = own
+                .into_iter()
+                .map(|Rgb(red, green, blue)| [red, green, blue]);
+            memory.colours = own.by_ref().take(KEYS.len()).collect();
+            memory.fn_colour = memory.fn_colour.and(own.next());
+        }
+        Ok(memory)
+    }
+
+    /// Zapis utrwala całą tabelę, więc w czasie próby i animacji najpierw
+    /// wracają do niej wszystkie kolory użytkownika, nie tylko zmienione.
+    fn repaint(&self, changes: Vec<[u8; 4]>) -> Vec<[u8; 4]> {
+        let sessions = live::Board::sessions();
+        let Some(mut own) = sessions.own(&self.0) else {
+            return changes;
+        };
+        for (code, colour) in live::codes().zip(&mut own) {
+            if let Some([_, r, g, b]) = changes.iter().find(|change| change[0] == code) {
+                *colour = Rgb(*r, *g, *b);
+            }
+        }
+        sessions.repainted(&self.0, Some(own.clone()));
+        live::entries(&own).collect()
     }
 }
 
@@ -905,6 +1017,11 @@ fn actions() -> Arc<[Choice]> {
 const FIRST_KEY: u8 = 0x04;
 /// Pod takim kodem klawiatura trzyma kolor diody Fn.
 const FN_LIGHT: u8 = 1;
+
+/// Miejsca wszystkich klawiszy. Ostatni jest Fn, który też ma diodę.
+fn shape() -> Shape {
+    Form::Tenkeyless.shape(KEYS.into_iter().chain([FN]))
+}
 
 fn place(key: u8) -> usize {
     KEYS.iter()

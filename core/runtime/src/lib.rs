@@ -4,6 +4,7 @@ extern crate self as ngine_core;
 pub use ngine_i18n::t;
 pub mod adapters;
 pub mod alerts;
+pub mod analog;
 pub mod api;
 pub mod asleep;
 pub mod atomic_file;
@@ -17,6 +18,7 @@ pub mod desk;
 pub mod device;
 #[cfg(windows)]
 pub mod dpapi;
+pub mod dpi_shift;
 pub mod driving;
 pub mod effects;
 pub mod equalizer;

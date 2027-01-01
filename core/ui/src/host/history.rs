@@ -88,6 +88,16 @@ impl History {
         page.instance = instance;
     }
 
+    /// Urządzenie przełączone na odbiornik albo kabel ma nowy klucz USB. Zmieniają
+    /// go wszystkie strony, żeby „wstecz” też trafiało na to samo urządzenie.
+    pub fn move_device(&mut self, provider: &str, before: &str, now: &str) {
+        for page in &mut self.pages {
+            if page.id == provider && page.instance.as_deref() == Some(before) {
+                page.instance = Some(now.to_owned());
+            }
+        }
+    }
+
     pub fn visit(&mut self, page: Page) {
         if self.current() == &page {
             return;

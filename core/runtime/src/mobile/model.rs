@@ -220,7 +220,7 @@ pub fn controls(card: &mut Item, s: &Settings, write: bool) {
                 &key,
                 &label,
                 *selected,
-                options.iter().map(|o| (o.value, o.label)),
+                options.iter().map(|o| (o.value, o.caption())),
                 advanced,
             ),
             Input::Range {

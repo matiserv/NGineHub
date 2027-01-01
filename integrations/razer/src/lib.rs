@@ -129,8 +129,15 @@ fn device(usb: &UsbInstance) -> Option<DetectedDevice> {
 }
 
 fn connected(devices: &[UsbInstance]) -> Vec<DetectedDevice> {
+    ngine_core::analog::register(
+        INTEGRATION.id,
+        devices
+            .iter()
+            .filter_map(|usb| settings::axes::source(usb).map(|src| (usb.id.clone(), src))),
+    );
     #[cfg(windows)]
     switchblade::retain_connected(devices);
+    settings::register_shifts(devices);
     devices.iter().filter_map(device).collect()
 }
 

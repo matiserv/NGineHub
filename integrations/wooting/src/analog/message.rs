@@ -127,6 +127,34 @@ impl Message {
         Ok(children.pop())
     }
 
+    pub fn octets<const N: usize>(&self, field: u32) -> Result<[u8; N], Error> {
+        let mut found = self.0.iter().filter(|(tag, _)| tag >> 3 == field);
+        let (tag, data) = found.next().ok_or(Bad)?;
+        if tag & 7 != 2 || found.next().is_some() {
+            return Err(Bad);
+        }
+        data.as_slice().try_into().map_err(|_| Bad)
+    }
+
+    pub fn set_octets(&mut self, field: u32, data: &[u8]) {
+        self.remove(field);
+        self.0.push(((field << 3) | 2, data.to_vec()));
+    }
+
+    pub fn set_packed(&mut self, field: u32, values: impl IntoIterator<Item = u32>) {
+        let mut bytes = vec![];
+        for value in values {
+            push(&mut bytes, value);
+        }
+        self.set_octets(field, &bytes)
+    }
+
+    /// Generated protobuf encoders may restore field number order.
+    pub fn ordered(mut self) -> Self {
+        self.0.sort_by_key(|(tag, _)| tag >> 3);
+        self
+    }
+
     pub fn remove(&mut self, field: u32) {
         self.0.retain(|(tag, _)| tag >> 3 != field);
     }

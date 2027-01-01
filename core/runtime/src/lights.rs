@@ -27,9 +27,12 @@ pub const MAX_IDLE_MINUTES: u16 = 60;
 pub mod aliases;
 pub mod argb;
 pub mod channels;
+pub mod form;
 pub mod outputs;
 pub mod rates;
+pub mod stored;
 pub mod watch;
+pub mod wear;
 pub mod zone_map;
 
 /// Efekt i miejsca pomalowane ręcznie, które go zasłaniają.
@@ -178,6 +181,13 @@ impl Shape {
     }
 }
 
+/// Nazwane strefy w jednej linii, w kolejności urządzenia.
+fn spots_of_zones(element: Element, zones: &[LightZone]) -> Shape {
+    let line = Shape::line(element, zones.len());
+    let places = line.spots().iter().zip(zones);
+    Shape::zones(places.map(|(spot, zone)| spot.named(*zone)))
+}
+
 pub(crate) fn spots_of(board: Board, spots: &[Spot], key: &Key) -> Vec<usize> {
     let own: Vec<_> = (0..spots.len())
         .filter(|n| spots[*n].key == Some(key.hid))
@@ -199,6 +209,7 @@ pub(crate) fn spots_of(board: Board, spots: &[Spot], key: &Key) -> Vec<usize> {
 
 /// Otwarte urządzenie, które przyjmuje kolory na żywo. Wolno tu użyć tylko
 /// poleceń, które nie zapisują pamięci, bo klatki idą wiele razy na sekundę.
+/// Jedyny wyjątek to `stored`, za zgodą użytkownika zapisaną w `wear`.
 pub trait Output {
     fn send(&mut self, frame: &Frame) -> Result<(), Error>;
 
@@ -267,6 +278,8 @@ const MAX_FILE_SIZE: u64 = 4 * 1024 * 1024;
 fn file() -> io::Result<PathBuf> {
     Ok(ngine_platform::data_dir()?.join("lights.json"))
 }
+
+pub use stored::Canvas;
 
 type Entries = BTreeMap<String, serde_json::Value>;
 

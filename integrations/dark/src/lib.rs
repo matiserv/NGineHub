@@ -35,11 +35,12 @@ use protocols::{
     HidPort,
     bfg::Bfg,
     dp_one::DpOne,
-    gamma::Gamma,
+    gamma::{self, Gamma},
     gsky::Gsky,
     kd3b::Kd3b,
     kd98::{self, Kd98},
     me4::Me4,
+    retention::{self, Stage, Summary},
     terra::Terra,
     terra_vial::TerraVial,
     witmod::{self, Witmod},
@@ -55,8 +56,31 @@ pub const INTEGRATION: Integration = Integration {
     description: || t!("dark.summary"),
     devices: &[DeviceKind::Keyboard, DeviceKind::Mouse],
     detect: |scan| {
-        witmod::disconnected(scan.usb_descriptions());
-        recognise(scan.usb_descriptions())
+        protocols::disconnected(scan.usb_descriptions());
+        let devices = recognise(scan.usb_descriptions());
+        for device in &devices {
+            if let Found::Keyboard(Keyboard::Older(model), desc) = device
+                && model.kind == Kind::Gamma
+            {
+                retention::look::<gamma::live::Board>(gamma_place(&desc.usb), &desc.usb.id);
+            }
+        }
+        ngine_core::analog::register(
+            INTEGRATION.id,
+            devices.iter().filter_map(|device| {
+                let Found::Keyboard(Keyboard::Older(model), desc) = device else {
+                    return None;
+                };
+                (model.kind == Kind::Gamma).then(|| {
+                    let usb = &desc.usb;
+                    (
+                        usb.id.clone(),
+                        gamma::axes::source(gamma_place(usb), usb.id.clone()),
+                    )
+                })
+            }),
+        );
+        devices
             .iter()
             .map(|found| DetectedDevice {
                 kind: found.kind(),
@@ -178,7 +202,9 @@ impl Keyboard {
     /// kolor w pamięci albo nikt nie sprawdził, czy tego nie robią.
     fn lights(&self) -> Option<Shape> {
         let kind = match self {
-            Self::Sonix(_) => return None,
+            Self::Sonix(model) => {
+                return model.takes_live_colours().then(|| model.layout.shape());
+            }
             Self::Vial => return Some(Shape::Keys { full: false }),
             Self::Older(model) => model.kind,
         };
@@ -192,6 +218,24 @@ impl Keyboard {
 
     fn is_witmod(&self) -> bool {
         matches!(self, Self::Older(model) if model.kind == Kind::Witmod)
+    }
+
+    /// Kolory na żywo dopiero po próbie, czy klawiatura ich nie zapamiętuje.
+    fn needs_check(&self) -> bool {
+        matches!(self, Self::Older(model) if matches!(model.kind, Kind::Witmod | Kind::Gamma))
+    }
+
+    /// Stan tej próby. Przed pierwszą rozmową z klawiaturą go nie ma.
+    fn check(&self, id: &str) -> Option<Summary> {
+        match self {
+            Self::Older(model) if model.kind == Kind::Witmod => {
+                retention::summary::<witmod::Board>(id)
+            }
+            Self::Older(model) if model.kind == Kind::Gamma => {
+                retention::summary::<gamma::live::Board>(id)
+            }
+            _ => None,
+        }
     }
 
     fn has_battery(&self) -> bool {
@@ -209,6 +253,7 @@ impl Keyboard {
             Self::Sonix(model) if model.link == ngine_core::protocols::sonix::Link::Receiver => {
                 t!("dark.note.sonix_receiver")
             }
+            Self::Sonix(model) if model.takes_live_colours() => t!("dark.note.sonix_live"),
             Self::Sonix(_) => t!("dark.note.sonix"),
             Self::Vial => t!("dark.note.vial"),
             Self::Older(model) => match model.kind {
@@ -232,7 +277,7 @@ impl Keyboard {
         let usb = &device.usb;
         let qmk = |firmware| QmkKeyboard::new(firmware, usb.vid, usb.pid, usb.id.clone()).live();
         let kind = match self {
-            Self::Sonix(_) => return Err(Error::Unavailable),
+            Self::Sonix(model) => return SonixKeyboard::new(model, usb.id.clone()).live(),
             Self::Vial => return qmk(Firmware::Vial),
             Self::Older(model) => model.kind,
         };
@@ -268,13 +313,21 @@ fn witmod_place(usb: &UsbInstance) -> Collection {
     collection(usb, 2, 0xff1b, 0x91)
 }
 
+fn gamma_place(usb: &UsbInstance) -> Collection {
+    collection(usb, 2, 0xffa0, 0x01)
+}
+
 fn open_lights(instance: &str) -> Option<DirectLights> {
     let scan = HardwareSnapshot::default();
     let mut devices = scan.usb_descriptions().iter();
     let device = devices.find(|device| device.usb.id == instance)?;
     let keyboard = Keyboard::recognise(device)?;
-    if keyboard.is_witmod() {
-        let (shape, output) = witmod::open(witmod_place(&device.usb), instance)?;
+    if keyboard.needs_check() {
+        let (shape, output) = if keyboard.is_witmod() {
+            retention::open::<witmod::Board>(witmod_place(&device.usb), instance)?
+        } else {
+            retention::open::<gamma::live::Board>(gamma_place(&device.usb), instance)?
+        };
         return Some(DirectLights {
             element: Element::Keyboard,
             shape,
@@ -317,8 +370,8 @@ fn connect_older(kind: Kind, device: &UsbDescription) -> Option<Arc<dyn Connecti
             instance: id,
         }),
         Kind::Gamma => Arc::new(protocols::Keyboard {
-            family: Gamma,
-            collection: collection(usb, 2, 0xffa0, 0x01),
+            family: Gamma(id.clone()),
+            collection: gamma_place(usb),
             instance: id,
         }),
         Kind::Bfg(board) => Arc::new(Bfg::new(board, vid, pid, id)),
@@ -357,12 +410,9 @@ impl<'a> Found<'a> {
 
     fn name(&self) -> String {
         match self {
-            Self::Keyboard(keyboard, device) if keyboard.is_witmod() => {
-                witmod::state(&device.usb.id).map_or_else(
-                    || device.possibly(&keyboard.name()),
-                    |state| state.board.details(),
-                )
-            }
+            Self::Keyboard(keyboard, device) if keyboard.is_witmod() => keyboard
+                .check(&device.usb.id)
+                .map_or_else(|| device.possibly(&keyboard.name()), |check| check.details),
             Self::Keyboard(keyboard, _) => keyboard.name(),
             Self::Mouse(mouse, usb) => usb.possibly(&format!("Dark Project {}", mouse.name)),
         }
@@ -375,11 +425,10 @@ impl<'a> Found<'a> {
 
     fn lights(&self) -> Option<Shape> {
         match self {
-            Self::Keyboard(keyboard, device) if keyboard.is_witmod() => {
-                witmod::state(&device.usb.id)
-                    .filter(|state| state.live())
-                    .map(|s| s.board.shape())
-            }
+            Self::Keyboard(keyboard, device) if keyboard.needs_check() => keyboard
+                .check(&device.usb.id)
+                .filter(|check| check.live)
+                .map(|check| check.shape),
             Self::Keyboard(keyboard, _) => keyboard.lights(),
             Self::Mouse(..) => None,
         }
@@ -388,8 +437,9 @@ impl<'a> Found<'a> {
     fn note(&self) -> &'static str {
         match self {
             Self::Keyboard(keyboard, device)
-                if keyboard.is_witmod()
-                    && witmod::state(&device.usb.id).is_some_and(|s| s.live()) =>
+                if keyboard
+                    .check(&device.usb.id)
+                    .is_some_and(|check| check.live && check.stage != Stage::Known) =>
             {
                 t!("dark.note.live")
             }
@@ -402,10 +452,10 @@ impl<'a> Found<'a> {
         if let Self::Keyboard(keyboard, device) = self
             && keyboard.is_witmod()
         {
-            let state = witmod::state(&device.usb.id)?;
+            let check = keyboard.check(&device.usb.id)?;
             return Some(Lights {
-                still: !state.live(),
-                ..state.board.shape().into()
+                still: !check.live,
+                ..check.shape.into()
             });
         }
         self.lights().map(Into::into)
@@ -567,7 +617,52 @@ mod tests {
         assert_eq!(lights(0x342d, 0xe40f, "DPKB_FUJI_87_ANSI"), None);
         assert_eq!(lights(0x1a2c, 0x1514, "USB Keyboard"), None);
         assert_eq!(lights(0x0416, 0xc345, ""), None);
-        assert_eq!(lights(0x0c45, 0x80ac, "ALU87A PGA"), None);
+        assert_eq!(lights(0x1ca4, 0x0101, ""), None);
+    }
+
+    #[test]
+    fn sonix_boards_take_live_colours_over_the_cable_and_the_receiver() {
+        let keyboard = |vid, pid, name: &str| {
+            let device = usb(vid, pid, name, "");
+            Keyboard::recognise(&device).unwrap()
+        };
+        let cable = keyboard(0x05ac, 0x024f, "ALU104 Onionite V2 Black");
+        let Some(Shape::Board { size, spots }) = cable.lights() else {
+            panic!("brak diod")
+        };
+        assert_eq!(size, ngine_core::lights::Board::FULL);
+        // 103 klawisze z kodem, Fn i cztery multimedialne.
+        assert_eq!(spots.len(), 108);
+        assert_eq!(cable.note(), t!("dark.note.sonix_live"));
+        let receiver = keyboard(0x0c45, 0xfefe, "ALU104 Onionite WL 2.4G");
+        assert_eq!(receiver.lights(), cable.lights());
+        assert_eq!(receiver.note(), t!("dark.note.sonix_receiver"));
+        assert!(receiver.has_battery());
+    }
+
+    #[test]
+    fn every_known_layout_is_drawn_even_without_control_of_the_leds() {
+        use ngine_core::keys::KEYS;
+        let shape = |vid, pid, name: &str| {
+            let device = usb(vid, pid, name, "");
+            let keyboard = Keyboard::recognise(&device).unwrap();
+            keyboard.connect(&device).unwrap().keyboard_shape()
+        };
+        for (vid, pid, name, count) in [
+            (0x05ac, 0x024f, "ALU104 Onionite V2 Black", 104),
+            (0x0c45, 0xfefe, "ALU104 Onionite WL 2.4G", 104),
+            (0x1ca4, 0x0101, "", 87),
+            (0x342d, 0xe40f, "DPKB_FUJI_87_ANSI", 87),
+            (0x1a2c, 0x1514, "USB Keyboard", 87),
+            (0x0c45, 0x8006, "Terra Nova", 81),
+        ] {
+            let shape = shape(vid, pid, name).expect(name);
+            let keys: Vec<_> = shape.spots().iter().filter_map(|spot| spot.key).collect();
+            assert_eq!(keys.len(), count, "{vid:04x}:{pid:04x}");
+            assert!(KEYS.iter().any(|key| keys.contains(&key.hid)));
+        }
+        // Rozkładu Sunset nikt nie potwierdził, więc zostaje lista.
+        assert_eq!(shape(0x05ac, 0x024f, "SUNS_ANSI_EN"), None);
     }
 
     #[test]
@@ -593,7 +688,7 @@ mod tests {
         );
         assert_eq!(
             note(0x0c45, 0x810a, "DPKB_ONIONITE_87_ANSI_BL_WL"),
-            t!("dark.note.sonix")
+            t!("dark.note.sonix_live")
         );
         assert_eq!(note(0x1ca4, 0x0101, ""), t!("dark.note.gamma"));
     }

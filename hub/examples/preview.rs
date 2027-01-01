@@ -261,6 +261,9 @@ fn landing(nav: Navigation, cx: &mut App) -> PanelView {
         if flag("--gainward") {
             provider = gainward::INTEGRATION.id;
         }
+        if let Some((integration, _)) = device_demo::onboard() {
+            provider = integration.id;
+        }
         if flag("--gamepad") {
             provider = padngine::INTEGRATION.id;
         }
@@ -397,7 +400,7 @@ fn main() -> std::process::ExitCode {
             let kind = tab
                 .and_then(DeviceKind::from_id)
                 .unwrap_or(DeviceKind::Keyboard);
-            ngine_ui::bindings::preview(&razer::INTEGRATION, kind, cx)
+            ngine_ui::bindings::preview_page(&razer::INTEGRATION, kind, cx)
         };
         for entry in &mut entries {
             entry.detect = |_| Vec::new();
@@ -513,6 +516,30 @@ fn main() -> std::process::ExitCode {
                 entries[nubi].artwork = MICE.artwork;
                 entries[nubi].mount = |tab, _, cx| device_demo::mount(&MICE, tab, cx);
             }
+        }
+        if let Some((integration, _)) = device_demo::onboard() {
+            entries[nubi].detect = |_| Vec::new();
+            let i = index(integration.id);
+            entries[i].detect = |_| {
+                let found = device_demo::onboard().into_iter();
+                let found = found.map(|(_, device)| DetectedDevice {
+                    kind: device.kind,
+                    name: device.name,
+                    instance: Some(device.instance),
+                    shared_rgb: false,
+                });
+                found.collect()
+            };
+            entries[i].mount = |tab, _, cx| {
+                let (integration, _) = device_demo::onboard().expect("checked above");
+                let devices = || {
+                    device_demo::onboard()
+                        .into_iter()
+                        .map(|one| one.1)
+                        .collect()
+                };
+                ngine_ui::device_panel::mount(integration, devices, tab, cx)
+            };
         }
         // Rysunki modeli należą do marki, więc G502 pokazuje się pod Logitech.
         #[cfg(windows)]

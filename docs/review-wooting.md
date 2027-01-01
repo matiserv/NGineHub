@@ -17,7 +17,26 @@ WootNGine controls per-key lighting, switches profiles and edits magnetic switch
 
 The game controller mode changes the last digit of the number to 1 or 2. The app treats these numbers as the same keyboard. A final F indicates firmware update mode, and the app does not touch such a device.
 
-On the numbered ARM interface (`FF55`), firmware 2.2 or newer in the 2.x series can expose actuation, Rapid Trigger defaults, debounce and per-switch actuation. Per-switch Rapid Trigger groups require firmware 2.10 or later and the separate query `0x3D`. The app does not infer a key's settings from an empty legacy `0x36` reply. A user-initiated Apply can write flash. Active-slot checks, readback and preservation of unknown fields protect existing settings. Advanced DKS and SOCD entries are counted, without editing their assignments. See [keyboard controls](keyboard-controls.md) for precise coverage and the optional ten-second travel preview.
+On the numbered ARM interface (`FF55`), firmware 2.2 or newer in the 2.x series can expose actuation, Rapid Trigger defaults, debounce and per-switch actuation. Per-switch Rapid Trigger groups require firmware 2.10 or later and the separate query `0x3D`. The app does not infer a key's settings from an empty legacy `0x36` reply. A user-initiated Apply can write flash. Active-slot checks, readback and preservation of unknown fields protect existing settings. See [keyboard controls](keyboard-controls.md) for the ten-second travel preview and the separate Windows Xbox output.
+
+## DKS and SOCD
+
+The editor requires a numbered ARM keyboard in the Two HE ARM, 60HE ARM, 60HE+, 60HE v2, 80HE or 80HE+ family, a readable onboard profile and a complete advanced-key table. Open **Response** and choose one switch. Linked profiles are excluded. The editor changes the main layer and retains other layers.
+
+| First supported firmware in the 2.x series | Additional controls |
+| --- | --- |
+| 2.5.0 | DKS assignments and timing |
+| 2.9.0 | Secondary DKS depth and 2-in-1 when the per-key threshold is available |
+| 2.9.1 | SOCD pairs, priority and the bottom-out option |
+| 2.13.0 | 14-bit travel encoding for new values |
+
+Depths use the nominal 4 mm Hall switch scale. A different or shortened switch may have a different physical travel. The app does not read custom switch calibration. Firmware up to 2.12 uses 8-bit values and a 0.1 mm step. The 14-bit editor uses 0.05 mm steps. The per-key threshold reader supports sparse entries and complete 6 × 21 matrices. Unknown formats disable threshold editing. Changing an assignment retains its untouched raw threshold, even if the displayed value was rounded.
+
+* **DKS** lets you select four keyboard outputs and their timing during press, bottom, lift and release. Each output offers 34 timing patterns including Off. Extra choices use the timeline symbols in travel order. A dot (●) taps the key, ↓ holds it, ↑ releases it and · leaves it idle. With per-key actuation available the first threshold is that key's actuation point. The second must be deeper. **2-in-1** creates a held action and adds a second output at the deeper threshold. Keyboard IDs map to Wootility binding IDs, which differ from HID usages. Unrecognised outputs and unsupported action patterns are preserved.
+* **SOCD** lets you choose the second key, send both, cancel both, prioritise either key or use the last input. A separate switch allows both inputs when both keys bottom out. Edit the pair on the first key. A second pair or DKS cannot use either key at the same time. To remove an entry, select **None** as its function. The save summary includes the old and new partners.
+* **Save to device** stages the complete table on the active profile and asks the device to persist it. The table can contain up to 40 entries including other layers and unsupported functions. Keep the keyboard connected and do not switch banks during a save. The hub checks the active profile between reports and compares the subsequent read with the intended table. A failed transfer can leave partial changes in working memory. Read again before retrying.
+
+Run `cargo run --locked -p nginehub --example preview -- --device --wooting` on Windows for a memory-only example with an A/D pair and a W + Shift DKS sequence. No HID reports are sent by this sample. The protocol tests simulate both depth formats, firmware gates, multi-page transfers, collisions, ignored saves, linked profiles and bank changes. On each real model, verify both press and release directions, hold timing, profile changes, unplug/reconnect persistence and retention of unrelated assignments.
 
 ## Firmware 1.x
 
@@ -36,7 +55,7 @@ The HID usage page determines the protocol. Windows provides report lengths.
 
 The color has 16 bits: five red, six green, and five blue, least significant byte first. The grid has 6 rows and 21 columns. State `66` means rejection.
 
-The app only knows these Feature commands. They read data or change working memory, and a test guards the list. On supported ARM firmware, **Apply** also sends separate profile messages `11`, `15`, `17` and `1D` (hex), which can write flash.
+Ordinary Feature commands read data or change working memory. A test guards that list. On supported ARM firmware, **Apply** can also send profile messages `11`, `15`, `17` and `1D` (hex), which can write flash. Advanced keys have a separate path. Feature `34` reads consecutive parts by index, Output `18` stages up to ten entries per part with the start offset and total, and Feature `35` saves to the checked onboard slot. An empty table uses a zero-length payload.
 
 | Number | Meaning |
 | --- | --- |
@@ -77,6 +96,8 @@ We used these projects to document the protocol. We wrote the implementation ind
 - [wooting-analog-sdk](https://github.com/WootingKb/wooting-analog-sdk): game controller modes.
 - [Command list](https://gist.github.com/BigBrainAFK/0ba454a1efb43f7cb6301cda8838f432).
 - [wootswitch](https://github.com/clemenscodes/wootswitch), document hid-protocol.md: usage page `FF55` and profiles.
+- [Wootility Web](https://wootility.io/), public web build `index-BEvmyUcE.js`. Binding identifiers, travel format, profile namespace, table limits and staging order. [Wooting's DKS guide](https://help.wooting.io/article/99-how-to-use-dks) explains the four stages.
+- [OpenMouse Wooting protocol notes](https://github.com/OpenMouse-Project/keyboard-protocol/blob/main/docs/wooting-support.md#advanced-keys). Field numbers, operation types and the observed ARM packet layout. The implementation and simulated device are independent Rust code.
 - [Wooting-Profile-Switcher](https://github.com/ShayBox/Wooting-Profile-Switcher) and [woot](https://github.com/Atte/woot): profile switching.
 - [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB), WootingKeyboardController: 60HE, 80HE, and UwU grid fields.
 - [Changes in Wootility 5.0.0-beta.7](https://wooting.io/wootility/changelogs/5.0.0-beta.7): 80HE strip and working alongside other programs.

@@ -1,5 +1,8 @@
 //! Klawiatury Apex: kolory klawiszy i ekran 128×40.
 
+mod travel;
+pub use travel::listen;
+
 use super::queue::{self, Receiver, Sender, channel};
 use std::sync::mpsc::RecvTimeoutError;
 use std::thread::{self, JoinHandle};
@@ -24,6 +27,7 @@ pub enum Command {
     Release,
     Screen(Option<Bitmap>),
     Ask(Question),
+    Travel(Box<travel::Query>),
     Quit,
 }
 
@@ -72,6 +76,7 @@ fn firmware(device: &HidDevice) -> HidResult<Vec<u8>> {
 
 fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidResult<()> {
     let device = &opened.device;
+    let connected = std::time::Instant::now();
     // Odstęp ma tylko to, czego nie sprawdziliśmy na sprzęcie.
     let gap = if model.pid == APEX_7_TKL { 0 } else { 5 };
     let mut line = Line::new(device, Duration::from_millis(gap));
@@ -149,6 +154,10 @@ fn serve(opened: &Opened, model: &Model, commands: &Receiver<Command>) -> HidRes
                     repainted = false;
                 }
                 quit.then_some(None)
+            }
+            Command::Travel(query) => {
+                query.answer(opened, model.pid, connected, line.ready)?;
+                None
             }
             Command::Ask(question) if question.is_for(opened.instance.as_deref()) => {
                 // Live overlays cannot burn an animation frame into flash.

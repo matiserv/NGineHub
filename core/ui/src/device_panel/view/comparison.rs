@@ -29,7 +29,7 @@ fn display_value(settings: &Settings, key: Setting, reading: bool) -> String {
                     .find(|option| option.value == value)
                     .map_or_else(
                         || t!("device.other").to_owned(),
-                        |option| option.label.to_owned(),
+                        |option| option.caption().to_owned(),
                     ),
                 _ => value.to_string(),
             }

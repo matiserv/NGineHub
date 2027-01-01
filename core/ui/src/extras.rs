@@ -168,7 +168,11 @@ pub enum RgbStage {
     Manual,
     SampleSent,
     Unplugged,
+    /// Klawiatura zapamiętała wzór, więc nie dostanie animacji.
+    Stored,
     Verified,
+    /// Kolory na żywo działają w tej wersji oprogramowania bez testu.
+    Known,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +188,8 @@ pub struct RgbDetails {
     pub description: String,
     pub board: Option<String>,
     pub verify_map: bool,
+    /// Wygląd ze strony podświetlenia można wysłać jako pojedynczą klatkę.
+    pub sends_once: bool,
     pub stage: Option<RgbStage>,
 }
 
@@ -223,8 +229,17 @@ impl RgbStage {
             Self::Manual => &[Inspect, Apply, Sample],
             Self::SampleSent => &[Inspect, Stop],
             Self::Unplugged => &[Inspect, Confirm, Stop],
+            Self::Stored | Self::Known => &[Inspect],
             Self::Verified => &[Inspect, Stop],
         }
+    }
+}
+
+impl RgbDetails {
+    fn actions(&self, stage: RgbStage) -> impl Iterator<Item = RgbAction> + use<> {
+        let sends_once = self.sends_once;
+        let actions = stage.actions().iter().copied();
+        actions.filter(move |action| sends_once || *action != RgbAction::Apply)
     }
 }
 
@@ -233,8 +248,8 @@ impl Diagnostics {
         if self.busy
             || selected_device(cx) != Some(&id)
             || !(self.spec.describe)(&id)
-                .and_then(|d| d.stage)
-                .is_some_and(|s| s.actions().contains(&action))
+                .and_then(|d| Some(d.actions(d.stage?).any(|own| own == action)))
+                .unwrap_or_default()
         {
             return;
         }
@@ -272,8 +287,8 @@ impl Render for Diagnostics {
             return view.child(hint(t!("device.missing", self.spec.vendor)));
         };
         view = view
-            .child(hint(details.description))
-            .children(details.board.map(hint))
+            .child(hint(details.description.clone()))
+            .children(details.board.clone().map(hint))
             .when(details.verify_map, |v| v.child(warning(t!("dark.map"))));
         let Some(stage) = details.stage else {
             return view;
@@ -281,7 +296,7 @@ impl Render for Diagnostics {
         let controls = row()
             .gap_2()
             .flex_wrap()
-            .children(stage.actions().iter().map(|&action| {
+            .children(details.actions(stage).map(|action| {
                 let key = id.clone();
                 let (name, label) = match action {
                     RgbAction::Inspect => ("witmod-check", t!("dark.inspect")),
@@ -301,7 +316,10 @@ impl Render for Diagnostics {
             .child(hint(match stage {
                 RgbStage::Verified => t!("dark.note.live"),
                 RgbStage::Inspect => t!("dark.prepare"),
-                _ => t!("dark.manual"),
+                RgbStage::Stored => t!("dark.stored"),
+                RgbStage::Known => t!("dark.known"),
+                _ if details.sends_once => t!("dark.manual"),
+                _ => t!("dark.check"),
             }))
             .when(
                 matches!(
@@ -358,7 +376,9 @@ mod tests {
             RgbStage::Manual,
             RgbStage::SampleSent,
             RgbStage::Unplugged,
+            RgbStage::Stored,
             RgbStage::Verified,
+            RgbStage::Known,
         ] {
             assert_eq!(
                 stage.actions().contains(&RgbAction::Confirm),
@@ -369,6 +389,19 @@ mod tests {
                 stage == RgbStage::Manual
             );
             assert!(stage.actions().contains(&RgbAction::Inspect));
+            for sends_once in [false, true] {
+                let details = RgbDetails {
+                    description: String::new(),
+                    board: None,
+                    verify_map: false,
+                    sends_once,
+                    stage: Some(stage),
+                };
+                assert_eq!(
+                    details.actions(stage).any(|own| own == RgbAction::Apply),
+                    sends_once && stage == RgbStage::Manual
+                );
+            }
         }
     }
 }

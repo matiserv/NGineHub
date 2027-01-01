@@ -21,6 +21,7 @@ struct Fault {
 /// Wirtualne urządzenie. Zmiana jest widoczna dopiero w następnym odczycie.
 struct Virtual {
     dpi: [u16; 2],
+    volatile_dpi: bool,
     stages: [u8; 38],
     /// Krótsza tabela w odpowiedzi i numery od zera w zapisie.
     lists_stages: bool,
@@ -62,6 +63,7 @@ impl Default for Virtual {
         }
         Self {
             dpi: [800, 1600],
+            volatile_dpi: false,
             stages,
             lists_stages: false,
             rate: 8,
@@ -129,7 +131,8 @@ impl Virtual {
                 reply[11..13].copy_from_slice(&self.dpi[1].to_be_bytes());
             }
             (4, 5, 7) => {
-                assert_eq!((arguments[0], &arguments[5..7]), (1, &[0, 0][..]));
+                let expected = u8::from(!self.volatile_dpi);
+                assert_eq!((arguments[0], &arguments[5..7]), (expected, &[0, 0][..]));
                 self.dpi = [
                     u16::from_be_bytes([arguments[1], arguments[2]]),
                     u16::from_be_bytes([arguments[3], arguments[4]]),

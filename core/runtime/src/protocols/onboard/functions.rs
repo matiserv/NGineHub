@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::{
     device::{Choice, Input, Magnetic, Setting, Settings, SnapPair, Stroke, Unit, key_name},
-    t,
+    i18n::source_label,
 };
 
 /// Numery na stronie. Tak samo numeruje je Gamma, więc jej nieznane funkcje
@@ -292,7 +292,7 @@ impl Functions {
     }
 
     fn outputs(&self) -> Arc<[Choice]> {
-        let none = [(0, t!("device.magnetic.none"))];
+        let none = [(0, source_label!("device.magnetic.none"))];
         let keys = self.keys.iter().map(|&key| (key.into(), key_name(key)));
         Choice::list(&none.into_iter().chain(keys).collect::<Vec<_>>())
     }
@@ -324,26 +324,26 @@ fn name(function: u16) -> &'static str {
         MOD_TAP => "Mod-Tap",
         TOGGLE => "Toggle",
         END => "END",
-        MACRO => t!("device.magnetic.macro"),
-        _ => t!("device.magnetic.none"),
+        MACRO => source_label!("device.magnetic.macro"),
+        _ => source_label!("device.magnetic.none"),
     }
 }
 
 /// Układy spoza listy zostają takie, jakie były.
 fn moments() -> Arc<[Choice]> {
     Choice::list(&[
-        (0, t!("device.off")),
-        (moment::WHOLE.into(), t!("device.dks.whole")),
-        (0x01, t!("device.dks.press")),
-        (0x04, t!("device.dks.bottom")),
-        (0x20, t!("device.dks.lift")),
-        (0x80, t!("device.dks.release")),
-        (0x03, t!("device.dks.press_bottom")),
-        (0x1f, t!("device.dks.press_lift")),
-        (0x1c, t!("device.dks.bottom_lift")),
-        (0x7c, t!("device.dks.bottom_release")),
-        (0x60, t!("device.dks.lift_release")),
-        (0x05, t!("device.dks.press_and_bottom")),
-        (0x81, t!("device.dks.press_and_release")),
+        (0, source_label!("device.off")),
+        (moment::WHOLE.into(), source_label!("device.dks.whole")),
+        (0x01, source_label!("device.dks.press")),
+        (0x04, source_label!("device.dks.bottom")),
+        (0x20, source_label!("device.dks.lift")),
+        (0x80, source_label!("device.dks.release")),
+        (0x03, source_label!("device.dks.press_bottom")),
+        (0x1f, source_label!("device.dks.press_lift")),
+        (0x1c, source_label!("device.dks.bottom_lift")),
+        (0x7c, source_label!("device.dks.bottom_release")),
+        (0x60, source_label!("device.dks.lift_release")),
+        (0x05, source_label!("device.dks.press_and_bottom")),
+        (0x81, source_label!("device.dks.press_and_release")),
     ])
 }

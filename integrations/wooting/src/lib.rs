@@ -26,6 +26,36 @@ use ngine_ui::{
 use keyboard::Keyboard;
 use models::{Lights, MODELS, Model};
 
+/// Memory-only keyboard for the isolated preview executable.
+#[doc(hidden)]
+pub fn simulated_keyboard() -> Device {
+    use ngine_core::device::{Error, Setting, Settings};
+    struct Sample(std::sync::Mutex<Settings>);
+    impl Connection for Sample {
+        fn keyboard_shape(&self) -> Option<ngine_core::lights::Shape> {
+            Model::find(0x31e3, 0x1320)?.shape()
+        }
+        fn read(&self) -> Result<Settings, Error> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+        fn write(&self, _: &Settings, after: &Settings) -> Result<Settings, Error> {
+            *self.0.lock().unwrap() = after.clone();
+            self.read()
+        }
+        fn reshape_from(&self, stored: &Settings, changed: Setting, draft: Settings) -> Settings {
+            analog::reshape(stored, changed, draft)
+        }
+    }
+    Device {
+        kind: DeviceKind::Keyboard,
+        name: "Wooting 60HE+ · Demo".into(),
+        instance: "preview-wooting".into(),
+        connection: Some(Arc::new(Sample(std::sync::Mutex::new(analog::demo())))),
+        lights: None,
+        note: String::new(),
+    }
+}
+
 pub const INTEGRATION: Integration = Integration {
     catalogue,
     id: "wooting",
@@ -36,7 +66,12 @@ pub const INTEGRATION: Integration = Integration {
     description: || t!("wooting.summary"),
     devices: &[DeviceKind::Keyboard],
     detect: |scan| {
-        present(scan.usb())
+        let usb = scan.usb();
+        ngine_core::analog::register(
+            "wooting",
+            present(usb).filter_map(|(_, unit)| Some((unit.id.clone(), analog::source(unit)?))),
+        );
+        present(usb)
             .map(|(model, usb)| DetectedDevice {
                 kind: DeviceKind::Keyboard,
                 name: model.title(),

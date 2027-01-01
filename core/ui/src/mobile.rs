@@ -305,9 +305,13 @@ fn collect(req: &Request, cx: &mut App) -> Work {
                     let Some(factory) = report.entry.controls else {
                         continue;
                     };
-                    let list = factories
-                        .entry(report.entry.id)
-                        .or_insert_with(|| factory(cx));
+                    let list = factories.entry(report.entry.id).or_insert_with(|| {
+                        let mut list = factory(cx);
+                        for dev in &mut list {
+                            crate::wear::attach(dev, cx);
+                        }
+                        list
+                    });
                     let mut matching = list
                         .iter()
                         .filter(|dev| dev.instance == instance && dev.kind == report.device.kind);
@@ -379,9 +383,12 @@ fn collect(req: &Request, cx: &mut App) -> Work {
                 let mut matching = factory(cx)
                     .into_iter()
                     .filter(|dev| dev.instance == instance && dev.kind == r.device.kind);
-                if let Some(dev) = matching.next()
+                if let Some(mut dev) = matching.next()
                     && matching.next().is_none()
-                    && let Some(handle) = dev.connection
+                    && let Some(handle) = {
+                        crate::wear::attach(&mut dev, cx);
+                        dev.connection
+                    }
                 {
                     work.device = Some(Hardware {
                         id: key.clone(),

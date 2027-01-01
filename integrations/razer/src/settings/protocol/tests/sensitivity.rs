@@ -1,5 +1,68 @@
 use super::*;
 
+fn live_sensor() -> Virtual {
+    Virtual {
+        volatile_dpi: true,
+        ..Virtual::default()
+    }
+}
+
+#[test]
+fn dpi_shift_round_trips_both_axes_without_touching_profiles_or_levels() {
+    for pid in [0x0060, 0x0064, 0x00cb, 0x00ea] {
+        let mut mouse = live_sensor();
+        let table = mouse.stages;
+        let held = Shift::press(&mut mouse, model(pid), 420, || true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(mouse.dpi, [400, 400]);
+        held.release(&mut mouse).unwrap();
+        assert_eq!(mouse.dpi, [800, 1600]);
+        assert_eq!(mouse.stages, table);
+        assert_eq!(mouse.writes.len(), 2);
+        for packet in mouse.writes {
+            assert_eq!(packet[1], 0x1f);
+            assert_eq!(packet[5..9], [7, 4, 5, 0]);
+        }
+    }
+}
+
+#[test]
+fn dpi_shift_drops_a_stale_restore_on_stage_profile_or_axis_change() {
+    for change in 0..3 {
+        let mut mouse = live_sensor();
+        let held = Shift::press(&mut mouse, model(0x00ea), 400, || true)
+            .unwrap()
+            .unwrap();
+        match change {
+            0 => mouse.stages[1] = 4,
+            1 => mouse.active_profile = 3,
+            _ => mouse.dpi[1] = 1200,
+        }
+        held.release(&mut mouse).unwrap();
+        assert_eq!(mouse.writes.len(), 1);
+    }
+}
+
+#[test]
+fn dpi_shift_never_falls_back_to_saved_dpi() {
+    for pid in [0x00eb, 0x00b3, 0x00b9, 0x0043] {
+        assert!(Shift::range(model(pid)).is_none());
+    }
+    let mut mouse = live_sensor();
+    let down = std::cell::Cell::new(true);
+    assert!(
+        Shift::press(&mut mouse, model(0x0064), 400, || down.replace(false))
+            .unwrap()
+            .is_none()
+    );
+    assert!(mouse.writes.is_empty());
+    mouse.refused = Some((4, 0x05, status::UNSUPPORTED));
+    assert!(Shift::press(&mut mouse, model(0x0064), 400, || true).is_err());
+    assert_eq!(mouse.writes.len(), 1);
+    assert_eq!(mouse.writes[0][8], 0);
+}
+
 #[test]
 fn both_axes_reach_the_mouse_with_the_transaction_of_its_family() {
     for (pid, transaction) in [

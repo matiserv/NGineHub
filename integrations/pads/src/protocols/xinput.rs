@@ -160,6 +160,12 @@ impl Gamepad for Pad {
         self.motors
     }
 
+    /// Cztery silniki mają tylko pady od Xbox One wzwyż. Ich kalibracja idzie
+    /// kanałem, który Windows udostępnia samej aplikacji Microsoftu.
+    fn tuning_blocked(&self) -> Option<&'static str> {
+        (self.motors.len() == 4).then(|| t!("pad.tune.xbox"))
+    }
+
     fn pulse(&self, motor: Motor) -> Result<(), Error> {
         match motor {
             Motor::Strong => system::vibrate(self.slot()?, [u16::MAX, 0]),

@@ -73,6 +73,7 @@ mod status;
 pub mod studio;
 #[cfg(windows)]
 mod toast;
+mod wear;
 #[cfg(target_os = "linux")]
 use ngine_platform::toast;
 #[cfg(windows)]

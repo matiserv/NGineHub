@@ -65,11 +65,12 @@ struct Client {
     id: usize,
     updates: Sender<Update>,
     viewing: bool,
+    dpi_owner: Option<Arc<()>>,
 }
 
 impl Client {
     fn send(&self, message: &Update) -> bool {
-        if matches!(message, Update::Live(_)) && !self.viewing {
+        if self.dpi_owner.is_some() || (matches!(message, Update::Live(_)) && !self.viewing) {
             return true;
         }
         self.updates.send(message.clone()).is_ok()
@@ -161,6 +162,7 @@ impl App {
                     id,
                     updates,
                     viewing: false,
+                    dpi_owner: None,
                 });
             }
             Event::Left(id) => {
@@ -221,6 +223,18 @@ impl App {
 
     fn obey(&mut self, id: usize, command: Command) {
         match command {
+            Command::DpiShift(instance, connection, dpi) => {
+                if !self.state.hub_running
+                    && let Some(client) = self.clients.iter_mut().find(|client| client.id == id)
+                    && client.dpi_owner.is_none()
+                {
+                    // Closing this IPC connection releases the hold, even after
+                    // a panel crash. Only the device thread touches the sensor.
+                    let owner = client.dpi_owner.insert(Arc::new(()));
+                    self.gadgets
+                        .shift(instance, connection, dpi, Arc::downgrade(owner));
+                }
+            }
             Command::Gadget(target, connection, settings) => {
                 if self
                     .config
@@ -521,6 +535,7 @@ mod tests {
             id: 1,
             updates,
             viewing: false,
+            dpi_owner: None,
         };
         let frame = Update::Live(Live::default());
         assert!(client.send(&frame));

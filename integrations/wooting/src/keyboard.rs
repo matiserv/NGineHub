@@ -59,11 +59,20 @@ impl Keyboard {
     }
 }
 
-fn blocked() -> bool {
+pub(super) fn blocked() -> bool {
     wootility::is_running() || ngine_core::openrgb::external_active()
 }
 
 impl Connection for Keyboard {
+    fn reshape_from(
+        &self,
+        stored: &Settings,
+        changed: ngine_core::device::Setting,
+        draft: Settings,
+    ) -> Settings {
+        crate::analog::reshape(stored, changed, draft)
+    }
+
     fn can_preview_travel(&self) -> bool {
         self.0.vid == 0x31e3
     }

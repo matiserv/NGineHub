@@ -46,7 +46,24 @@ Windows must assign the mouse keyboard interface to the same USB device. The hub
 
 - In **Profile details**, select **Link a game or app** and specify the EXE file. The hub compares the name of the active process file. Applications with the same name in different directories trigger the same profile. When you switch to a different program, the assigned profile or the default profile returns.
 - Selecting from the list opens the profile for editing. To change the active profile without opening the window, assign **Next profile** or **Previous profile**. Upon the next active window change, links to applications take precedence.
-- To use **Second layer**, assign this function on the **Standard** layer to a holdable button. Switch the view to **Second layer** and assign the second action to other buttons. As long as you hold the layer button on this device, the new assignments are active. Other buttons retain their basic functions.
+- On the **Standard** layer, assign **Hold layer** or **Toggle layer** to a button or key. Choose **Second layer** to edit the alternate actions. Unassigned controls keep their standard actions. The wheel cannot hold or switch a layer.
+- **Hold layer** lasts until release. **Toggle layer** stays active until the next press. Leave that button free on the second layer so you can switch back. Changing window or profile clears the switched layer. In replacement mode both the standard and toggled layers must retain a left click.
+
+## Analogue keyboards
+
+On compatible Razer Huntsman keyboards, the profile can use switch travel to drive both Xbox sticks and triggers. Keep Synapse running so the hub can receive analogue reports. See [setting up analogue axes and checking XInput](keyboard-controls.md#analogue-xbox-axes-on-windows) for other supported keyboards, the driver requirement and the ten-second preview.
+
+## Mouse gestures and DPI Shift
+
+These features run in the shared Windows profile editor. Keep the hub or standalone panel running. Choose **Add action** so Windows identifies the mouse. The original button still reaches the application. Pick a control whose native action will not interfere, for example F13 on a side keypad. A keypad identified by the same USB parent also works in **Replace button** mode. Regular buttons in that mode cannot identify the mouse.
+
+1. Select the input button and choose **Mouse gesture**. Select an arrow and assign its shortcut. Repeat for the other directions or disable the ones you do not need.
+2. Set **Minimum movement (counts)**. The default is 120 relative mouse counts. A higher DPI produces more counts for the same physical movement.
+3. Hold the button, move and release. A clear direction sends its shortcut once. To cancel, move back near the starting point before releasing. Short movements, ambiguous diagonals and switching windows also cancel. Moving a second mouse does not contribute to the gesture.
+
+[**DPI Shift**](dpi-shift.md) appears only for devices with a supported temporary DPI command. The Razer examples above demonstrate software assignments and do not imply support for temporary DPI on those models. Select a target in DPI, apply and hold the button. The driver uses an available step or the nearest supported stage. The first held DPI button owns the change until release. Releasing it, leaving the game or pausing assignments ends the change. Restoration depends on the active device and profile. A detected manual change takes priority. Some sensors cannot report changes made by another application. See the [model-specific limits](dpi-shift.md#device-support).
+
+The [input routing tests](../core/runtime/src/bindings/service/tests.rs) use synthetic button and motion events. To inspect the isolated UI, run `cargo run -p nginehub --example preview -- --profiles --mouse --gestures`. Replace `--gestures` with `--dpi-shift` or `--toggle-layer` to see the other controls. These previews do not send input or change hardware.
 
 ## Macros
 
@@ -65,7 +82,7 @@ In **Profile details**, you will find duplication, deletion, import, and export.
 
 ## Scope of support
 
-The editor is available for all mice and keyboards from the [RazeNGine catalog](review-razer.md#detection-scope). Programmable buttons require events that Windows provides as a key, mouse button, or scroll wheel. Buttons supported only in firmware, such as changing DPI on the mouse, may require separate setup in [mouse memory](razer-settings.md#additional-mouse-buttons). Hardware functions have separate read and write buttons. The profile software does not overwrite DPI, lighting, or onboard memory.
+The editor is available for all mice and keyboards from the [RazeNGine catalog](review-razer.md#detection-scope). Programmable buttons require events that Windows provides as a key, mouse button, or scroll wheel. Buttons supported only in firmware, such as changing DPI on the mouse, may require separate setup in [mouse memory](razer-settings.md#additional-mouse-buttons). Hardware functions have separate read and write buttons. The software profile leaves onboard memory and lighting unchanged.
 
 The editor and player are part of the [shared core](../core/runtime/src/bindings.rs). Per-device mode uses [Raw Input](https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input). In the [Windows hook](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc) replacement mode, an event can be stopped, but the physical keyboard is not identified. Windows [limits SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) when trying to control a window with higher privileges. Games may also handle input directly, bypassing software events.
 

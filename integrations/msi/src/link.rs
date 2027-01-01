@@ -106,6 +106,9 @@ const WAITS: [Duration; 4] = [
 /// W ruchu mysz odpowiada od razu i go nie potrzebuje.
 const PROMPT: Duration = Duration::from_millis(8);
 const SPACING: Duration = Duration::from_millis(20);
+/// Nieruszana mysz przyjmuje przez radio jedno polecenie na 14 ms, a gęstsze
+/// przepadają: co 10 ms doszły trzy na cztery, a co 7 ms połowa.
+const SLOT: Duration = Duration::from_millis(15);
 /// Tyle obcych raportów pomijamy, czekając na odpowiedź.
 const STRAY_REPORTS: usize = 16;
 
@@ -122,6 +125,31 @@ fn found<'a>(reply: &'a [u8], header: &[u8]) -> Option<&'a [u8]> {
 
 /// `declared` to długość wpisana w ramkę. W poleceniach świateł nie zgadza się
 /// ona z liczbą danych i tak samo wysyła ją MSI Center.
+fn request(header: [u8; LENGTH], declared: u8, data: &[u8]) -> [u8; FRAME + 1] {
+    // Pierwszy bajt to numer raportu, którego te urządzenia nie używają.
+    let mut request = [0; FRAME + 1];
+    let frame = &mut request[1..];
+    frame[..LENGTH].copy_from_slice(&header);
+    frame[LENGTH] = declared;
+    frame[DATA..DATA + data.len()].copy_from_slice(data);
+    request
+}
+
+/// Wyrzuca spóźnione odpowiedzi, żeby nie potwierdziły następnego polecenia.
+/// Oddaje, czy jakieś były.
+pub fn forget(port: &mut dyn Port) -> Result<bool, Error> {
+    /// Tyle raportów mieści kolejka systemu.
+    const QUEUED: usize = 64;
+    let mut is_heard = false;
+    for _ in 0..QUEUED {
+        if port.input(0, Duration::ZERO)?.is_none() {
+            break;
+        }
+        is_heard = true;
+    }
+    Ok(is_heard)
+}
+
 fn exchange(
     port: &mut dyn Port,
     header: [u8; LENGTH],
@@ -129,12 +157,7 @@ fn exchange(
     data: &[u8],
     answers: impl Fn(&[u8]) -> bool,
 ) -> Result<Vec<u8>, Error> {
-    // Pierwszy bajt to numer raportu, którego te urządzenia nie używają.
-    let mut request = [0; FRAME + 1];
-    let frame = &mut request[1..];
-    frame[..LENGTH].copy_from_slice(&header);
-    frame[LENGTH] = declared;
-    frame[DATA..DATA + data.len()].copy_from_slice(data);
+    let request = request(header, declared, data);
     for wait in WAITS {
         let start = Instant::now();
         port.send_output(&request)?;
@@ -187,10 +210,36 @@ pub fn shine(
     data: &[u8],
 ) -> Result<(), Error> {
     let header = header(Kind::Write, command);
-    exchange(port, header, declared, data, |found| {
-        found.starts_with(data) || data.starts_with(found)
-    })
-    .map(|_| ())
+    exchange(port, header, declared, data, |found| is_echo(found, data)).map(|_| ())
+}
+
+fn is_echo(found: &[u8], data: &[u8]) -> bool {
+    found.starts_with(data) || data.starts_with(found)
+}
+
+/// Światła w ruchu. Zgubionego polecenia nie powtarzamy, bo następna klatka
+/// i tak przyniesie nowszy kolor. Zajmuje najwyżej jedną szczelinę radia.
+/// Oddaje, czy urządzenie w tym czasie cokolwiek powiedziało.
+pub fn stream(
+    port: &mut dyn Port,
+    command: Command,
+    declared: u8,
+    data: &[u8],
+) -> Result<bool, Error> {
+    let header = header(Kind::Write, command);
+    let mut is_heard = forget(port)?;
+    let start = Instant::now();
+    port.send_output(&request(header, declared, data))?;
+    while let Some(reply) = port.input(0, SLOT.saturating_sub(start.elapsed()))? {
+        is_heard = true;
+        // Mysz w ruchu odpowiada od razu i od razu przyjmie następne.
+        let is_done = found(&reply, &header).is_some_and(|found| is_echo(found, data));
+        if is_done && start.elapsed() <= PROMPT {
+            return Ok(true);
+        }
+    }
+    port.pause(SLOT.saturating_sub(start.elapsed()));
+    Ok(is_heard)
 }
 
 /// Zero pojawia się na chwilę przy włączaniu, więc nie jest odczytem.
@@ -231,5 +280,10 @@ pub fn talk<T>(
     usb: &UsbInstance,
     action: impl FnOnce(&mut dyn Port) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    in_turn(&usb.id, || action(&mut open(usb)?))
+    // Otwieranie trwa do pół sekundy, więc animacja na nie nie czeka.
+    let mut port = open(usb)?;
+    in_turn(&usb.id, || {
+        forget(&mut port)?;
+        action(&mut port)
+    })
 }

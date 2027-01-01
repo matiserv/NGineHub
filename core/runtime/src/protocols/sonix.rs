@@ -8,13 +8,16 @@ mod functions;
 mod keymap;
 mod layout;
 mod link;
+mod live;
 mod macros;
+mod radio;
 mod settings;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::device::{Connection, Error, Setting, Settings};
 use crate::hid::{self, HidDevice};
+use crate::lights::{Output, Shape};
 pub use layout::Layout;
 use link::{Info, Keyboard, Port};
 
@@ -68,6 +71,11 @@ impl Model {
         key_functions: false,
     };
 
+    /// Biała klawiatura nie pokaże koloru.
+    pub fn takes_live_colours(&self) -> bool {
+        !self.white_only
+    }
+
     pub fn find(
         models: &'static [Self],
         vid: u16,
@@ -78,6 +86,19 @@ impl Model {
             model.vid == vid && model.pid == pid && model.usb_names.contains(&usb_name)
         })
     }
+}
+
+/// Pytanie i odpowiedź tworzą parę, także przy dwóch otwartych panelach
+/// i podczas animacji. Uśpiona klawiatura za odbiornikiem nie zatrzymuje tej
+/// na kablu, bo mają osobne kolejki.
+fn turn(link: Link) -> MutexGuard<'static, ()> {
+    static CABLE: Mutex<()> = Mutex::new(());
+    static RECEIVER: Mutex<()> = Mutex::new(());
+    let bus = match link {
+        Link::Cable => &CABLE,
+        Link::Receiver => &RECEIVER,
+    };
+    bus.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Jeden egzemplarz klawiatury wskazany kluczem USB.
@@ -91,14 +112,37 @@ impl SonixKeyboard {
         Self { model, instance }
     }
 
-    /// Otwiera pierwszą kolekcję, która odpowie na pytanie o urządzenie.
     fn talk<T>(
         &self,
         action: impl FnOnce(&mut Keyboard<HidPort>, Info) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        // Pytanie i odpowiedź tworzą parę, także przy dwóch otwartych panelach.
-        static BUS: Mutex<()> = Mutex::new(());
-        let _turn = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = turn(self.model.link);
+        let (mut keyboard, info) = self.open(Keyboard::identify)?;
+        action(&mut keyboard, info)
+    }
+
+    /// Otwiera klawiaturę do wysyłania kolorów na żywo. Kolejność stref klatki
+    /// podaje `Layout::shape`. Samo otwarcie niczego nie zmienia. Za odbiornikiem
+    /// klawiatura może spać, więc tam pierwsze pytanie idzie dopiero z klatką.
+    pub fn live(&self) -> Result<Box<dyn Output>, Error> {
+        if !self.model.takes_live_colours() {
+            return Err(Error::Unavailable);
+        }
+        if self.model.link == Link::Receiver {
+            let keyboard = Self::new(self.model, self.instance.clone());
+            let open = move || keyboard.open(Keyboard::identify_quickly);
+            return Ok(Box::new(radio::Radio::new(open, self.model.layout)));
+        }
+        let _turn = turn(Link::Cable);
+        let (keyboard, _) = self.open(Keyboard::identify)?;
+        Ok(Box::new(live::Live::new(keyboard, self.model.layout)))
+    }
+
+    /// Otwiera pierwszą kolekcję, która odpowie na pytanie o urządzenie.
+    fn open(
+        &self,
+        identify: impl Fn(&mut Keyboard<HidPort>) -> Result<Info, Error>,
+    ) -> Result<(Keyboard<HidPort>, Info), Error> {
         let collections =
             hid::instance_collections(self.model.vid, self.model.pid, &self.instance)?;
         let mut failure = Error::Unavailable;
@@ -113,8 +157,8 @@ impl SonixKeyboard {
                     continue;
                 };
                 let mut keyboard = Keyboard::new(HidPort(device));
-                match keyboard.identify() {
-                    Ok(info) => return action(&mut keyboard, info),
+                match identify(&mut keyboard) {
+                    Ok(info) => return Ok((keyboard, info)),
                     Err(error) => failure = error,
                 }
             }
@@ -129,6 +173,10 @@ impl SonixKeyboard {
 }
 
 impl Connection for SonixKeyboard {
+    fn keyboard_shape(&self) -> Option<Shape> {
+        Some(self.model.layout.shape())
+    }
+
     fn read(&self) -> Result<Settings, Error> {
         self.talk(|keyboard, info| self.read_all(keyboard, info))
     }

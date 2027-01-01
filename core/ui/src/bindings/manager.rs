@@ -3,9 +3,33 @@ use crate::field::{FieldEditor, text_field};
 use gpui::{PathPromptOptions, px, rgb};
 use ngine_core::bindings::{Invalid, MAX_PROFILES, Profile};
 
+fn demo(mouse: bool) -> Deck {
+    use ngine_core::bindings::{Action, Binding};
+    let mut deck = Deck::default();
+    if !mouse && std::env::args().any(|arg| arg == "--axes") {
+        deck.profiles[0].axes = Some(Default::default());
+    }
+    let action = std::env::args().find_map(|arg| match arg.as_str() {
+        "--gestures" if mouse => Some(Action::Gesture(Default::default())),
+        "--dpi-shift" if mouse => Some(Action::DpiShift(800)),
+        "--toggle-layer" => Some(Action::ToggleLayer),
+        _ => None,
+    });
+    if let Some(action) = action {
+        deck.profiles[0].bindings.push(Binding {
+            source: if mouse { 5 } else { 0x70 },
+            shifted: false,
+            action,
+        });
+    }
+    deck
+}
+
 pub(super) fn mount(device: Device, cx: &mut App) -> AnyView {
     cx.new(|cx| {
-        let saved = if device.instance.is_empty() {
+        let saved = if device.instance.is_empty() && cx.has_global::<crate::host::Preview>() {
+            Ok(demo(device.mouse))
+        } else if device.instance.is_empty() {
             Ok(Deck::default())
         } else {
             device.load()
@@ -74,6 +98,7 @@ fn explain(error: Invalid) -> &'static str {
         Invalid::App => t!("profiles.invalid_app"),
         Invalid::Limit => t!("profiles.limit"),
         Invalid::Layer => t!("profiles.invalid_layer"),
+        Invalid::PhysicalMouse => t!("binding_editor.physical_mouse"),
         Invalid::Block => t!("profiles.invalid_block"),
         Invalid::LeftClick => t!("profiles.invalid_left"),
         Invalid::Assignment => t!("profiles.invalid_key"),
@@ -109,6 +134,7 @@ impl Manager {
                     let draft = &mut panel.draft.profiles[panel.selected];
                     draft.bindings = p.bindings;
                     draft.macros = p.macros;
+                    draft.axes = p.axes;
                     panel.notice = None;
                     cx.notify();
                 });
@@ -177,9 +203,29 @@ impl Manager {
 
     fn try_save(&self, cx: &App) -> Result<(), &'static str> {
         self.draft.validate(self.device.mouse).map_err(explain)?;
+        let inventory = cx.global::<Inventory>();
+        if inventory.scanning
+            || inventory
+                .reports
+                .iter()
+                .filter_map(device)
+                .filter(|id| id == &self.device)
+                .count()
+                != 1
+        {
+            return Err(t!("profiles.stale"));
+        }
         if self.draft.enabled {
-            if self.draft.profiles.iter().all(|p| p.bindings.is_empty()) {
+            if self
+                .draft
+                .profiles
+                .iter()
+                .all(|p| p.bindings.is_empty() && p.axes.is_none())
+            {
                 return Err(t!("profiles.empty"));
+            }
+            if let Some(message) = output_error(&self.draft, &self.device) {
+                return Err(message);
             }
             if configured(cx)
                 .iter()
@@ -252,7 +298,7 @@ impl Manager {
     fn export(&mut self, cx: &mut Context<Self>) {
         let profile = self.draft.profiles[self.selected].clone();
         let device = self.device.clone();
-        if let Err(problem) = profile.validate(device.mouse, true) {
+        if let Err(problem) = profile.validate_portable(device.mouse) {
             self.notice = Some((explain(problem), false));
             return;
         }
@@ -596,6 +642,25 @@ impl Manager {
                 Some(Status::Paused) => warning(t!("profiles.paused")),
                 _ => warning(t!("profiles.busy")),
             });
+            #[cfg(windows)]
+            if let Some(axis) = cx
+                .try_global::<Runtime>()
+                .and_then(|r| r.service.as_ref())
+                .filter(|s| matches!(s.status(&self.device), Some(Status::Active(_))))
+                .and_then(|s| s.axis_status(&self.device))
+            {
+                use ngine_core::analog::Status as Axis;
+                body = body.child(match axis {
+                    Axis::Missing => warning(t!("analog.missing")),
+                    Axis::NoBus => warning(t!("analog.bus")),
+                    Axis::Unavailable => warning(t!("analog.error")),
+                    Axis::Waiting => hint(t!("analog.idle")),
+                    Axis::Paused(backend, index) => hint(t!("analog.paused", backend, index)),
+                    Axis::Active(backend, index) => {
+                        hint(t!("analog.ready", backend, index)).text_color(rgb(GOOD))
+                    }
+                });
+            }
         }
         if let Some((note, good)) = self.notice {
             body = body.child(if good {

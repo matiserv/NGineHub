@@ -7,12 +7,14 @@ use crate::{
 use gpui::{AnyView, App, Context, Render, Window, div, prelude::*, rgb};
 use ngine_core::{
     bindings::{
-        Action, Binding, Chord, MAX_BINDINGS, MAX_MACROS, MAX_STEPS, Macro, Playback, Profile,
-        Step, WHEEL_DOWN, WHEEL_UP, device_source, valid_output, valid_source,
+        Action, Binding, Chord, Gesture, MAX_BINDINGS, MAX_MACROS, MAX_STEPS, Macro, Playback,
+        Profile, Step, WHEEL_DOWN, WHEEL_UP, device_source, valid_output, valid_source,
     },
     t,
 };
 
+mod axes;
+mod controls;
 mod keys;
 mod macros;
 pub(super) mod recorder;
@@ -23,6 +25,7 @@ type Cx<'a> = Context<'a, Editor>;
 type Changed = Box<dyn Fn(Profile, &mut App)>;
 
 pub(super) struct Editor {
+    axes: axes::EditorState,
     profile: Profile,
     device: ngine_core::bindings::Device,
     library: Option<super::Library>,
@@ -31,6 +34,7 @@ pub(super) struct Editor {
     mouse: bool,
     replace: bool,
     source: u16,
+    direction: usize,
     show_layout: bool,
     width: f32,
     shifted: bool,
@@ -67,12 +71,14 @@ pub(super) fn edit(
     let source = first.map_or(if mouse { 5 } else { 0x70 }, |b| b.source);
     let shifted = first.is_some_and(|b| b.shifted);
     cx.new(|cx| Editor {
+        axes: axes::EditorState::default(),
         profile,
         device,
         library: None,
         mouse,
         replace,
         source,
+        direction: 0,
         show_layout: true,
         width: 0.,
         shifted,
@@ -181,10 +187,33 @@ fn macro_title(item: &Macro) -> String {
     format!("#{} · {}", item.id, item.name)
 }
 
-fn action_name(action: Action, profile: &Profile) -> String {
+pub(crate) fn direction_names() -> [&'static str; 4] {
+    [
+        t!("device.direction.up"),
+        t!("device.direction.right"),
+        t!("device.direction.down"),
+        t!("device.direction.left"),
+    ]
+}
+
+pub(crate) fn action_name(action: Action, profile: &Profile) -> String {
     match action {
         Action::Key(chord) => return keys::shortcut(chord),
-        Action::Layer => t!("binding_editor.layer"),
+        Action::Layer => t!("binding_editor.hold_layer"),
+        Action::ToggleLayer => t!("binding_editor.toggle_layer"),
+        Action::DpiShift(dpi) => return format!("DPI Shift · {dpi}"),
+        Action::Gesture(gesture) => {
+            let directions = gesture
+                .outputs
+                .into_iter()
+                .zip(direction_names())
+                .filter_map(|(c, direction)| {
+                    c.map(|c| format!("{direction} {}", keys::shortcut(c)))
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            return format!("{} · {directions}", t!("binding_editor.gesture"));
+        }
         Action::Macro(id) => {
             return profile
                 .macros
@@ -246,18 +275,29 @@ impl Editor {
         );
         let mut card = card_with(t!("binding_editor.source"), layers).gap_2();
         if self.shifted {
-            let layers: Vec<_> = self
-                .profile
-                .bindings
-                .iter()
-                .filter(|b| b.action == Action::Layer && !b.shifted)
-                .map(|b| keys::name(b.source))
-                .collect();
-            card = card.child(if layers.is_empty() {
-                warning(t!("binding_editor.no_layer"))
-            } else {
-                hint(t!("binding_editor.hold", layers.join(", ")))
-            });
+            let mut found = false;
+            for action in [Action::Layer, Action::ToggleLayer] {
+                let sources = self
+                    .profile
+                    .bindings
+                    .iter()
+                    .filter(|b| b.action == action && !b.shifted)
+                    .map(|b| keys::name(b.source))
+                    .collect::<Vec<_>>();
+                if !sources.is_empty() {
+                    let names = sources.join(", ");
+                    let text = if action == Action::Layer {
+                        t!("binding_editor.hold", names)
+                    } else {
+                        t!("binding_editor.layer_keys", names)
+                    };
+                    card = card.child(hint(text));
+                    found = true;
+                }
+            }
+            if !found {
+                card = card.child(warning(t!("binding_editor.no_layer")));
+            }
         }
         let mouse = self.mouse;
         let side_panel = mouse && !keys::mouse_key(self.source);
@@ -384,7 +424,29 @@ impl Editor {
             options.push((preferred, t!("binding_editor.macro")));
         }
         if !self.shifted && !wheel {
-            options.push((Some(Action::Layer), t!("binding_editor.layer")));
+            options.push((Some(Action::Layer), t!("binding_editor.hold_layer")));
+            options.push((Some(Action::ToggleLayer), t!("binding_editor.toggle_layer")));
+        }
+        let physical = self.mouse && !wheel && (!self.replace || !keys::mouse_key(self.source));
+        let dpi = if !physical {
+            None
+        } else if self.device.instance.is_empty() && cx.has_global::<crate::host::Preview>() {
+            Some(100..=18000)
+        } else {
+            ngine_core::dpi_shift::options(&self.device)
+        };
+        if physical || matches!(current, Some(Action::Gesture(_))) {
+            options.push((
+                Some(Action::Gesture(Gesture::default())),
+                t!("binding_editor.gesture"),
+            ));
+        }
+        let preferred_dpi = dpi
+            .as_ref()
+            .map(|r| 400u16.clamp(*r.start(), *r.end()))
+            .unwrap_or(400);
+        if dpi.is_some() || matches!(current, Some(Action::DpiShift(_))) {
+            options.push((Some(Action::DpiShift(preferred_dpi)), "DPI Shift"));
         }
         options.extend([
             (Some(Action::NextProfile), t!("binding_editor.next")),
@@ -401,6 +463,8 @@ impl Editor {
                 _ => 0x41,
             })),
             Some(Action::Macro(_)) => preferred,
+            Some(Action::Gesture(_)) => Some(Action::Gesture(Gesture::default())),
+            Some(Action::DpiShift(_)) => Some(Action::DpiShift(preferred_dpi)),
             _ => current,
         };
         card = card.child(tiles(
@@ -416,47 +480,15 @@ impl Editor {
         ));
         match current {
             Some(Action::Key(chord)) => {
-                let mut modifiers = row().gap_2().flex_wrap();
-                for (i, (name, active)) in [
-                    ("Ctrl", chord.ctrl),
-                    ("Alt", chord.alt),
-                    ("Shift", chord.shift),
-                    ("Win", chord.win),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    modifiers = modifiers.child(tile(
-                        format!("bind-mod-{i}"),
-                        name,
-                        active,
-                        cx,
-                        move |view, cx| {
-                            let mut updated = chord;
-                            let flag = match i {
-                                0 => &mut updated.ctrl,
-                                1 => &mut updated.alt,
-                                2 => &mut updated.shift,
-                                _ => &mut updated.win,
-                            };
-                            *flag = !active;
-                            view.bind(Some(Action::Key(updated)), cx);
-                        },
-                    ));
-                }
-                card = card
-                    .child(keys::picker(
-                        "bind-key",
-                        chord.key,
-                        valid_output,
-                        self,
-                        cx,
-                        move |view, key, cx| {
-                            view.bind(Some(Action::Key(Chord { key, ..chord })), cx)
-                        },
-                    ))
-                    .child(modifiers.child(hint(keys::shortcut(chord))));
+                card = card.child(self.chord_controls(chord, cx, Action::Key));
             }
+            Some(Action::Gesture(gesture)) => {
+                card = card.child(self.gesture_controls(gesture, cx));
+            }
+            Some(Action::DpiShift(value)) if physical => {
+                card = card.child(self.dpi_controls(value, dpi, cx));
+            }
+            Some(Action::ToggleLayer) => card = card.child(hint(t!("binding_editor.toggle_hint"))),
             Some(Action::Macro(id)) => {
                 let ids: Vec<_> = available.iter().map(|m| m.id).collect();
                 card = card.child(
@@ -491,6 +523,15 @@ impl Editor {
             Some(Action::Layer) => card = card.child(hint(t!("binding_editor.layer_hint"))),
             Some(Action::Disabled) => card = card.child(hint(t!("profiles.invalid_block"))),
             _ => {}
+        }
+        if self.mouse && !wheel && !physical {
+            card = card.child(hint(t!("binding_editor.physical_mouse")));
+        }
+        if matches!(
+            current,
+            Some(Action::ToggleLayer | Action::Layer | Action::DpiShift(_) | Action::Gesture(_))
+        ) {
+            card = card.child(hint(t!("binding_editor.running")));
         }
         if available.is_empty() {
             card = card.child(button_with(
@@ -585,7 +626,7 @@ impl Editor {
                     .child(row().gap_2().flex_wrap().children(rows)),
             );
         }
-        bindings
+        bindings.children(self.axes(cx))
     }
 }
 

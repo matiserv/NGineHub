@@ -15,6 +15,10 @@ pub trait Port {
     fn send_output(&mut self, report: &[u8]) -> Result<(), Error>;
     /// `None` oznacza, że w podanym czasie nic nie przyszło.
     fn input(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, Error>;
+    /// Live key pressure must not be added to the device trace.
+    fn pressure(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
+        self.input(wait)
+    }
     fn pause(&mut self, time: Duration);
 }
 
@@ -45,6 +49,15 @@ impl Port for HidPort {
         let received = self
             .0
             .read_timeout(&mut report, wait.as_millis() as i32)
+            .map_err(|_| Error::Unavailable)?;
+        Ok((received > 0).then(|| report[..received].to_vec()))
+    }
+
+    fn pressure(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
+        let mut report = [0; 64];
+        let received = self
+            .0
+            .read_key_travel(&mut report, wait.as_millis() as i32)
             .map_err(|_| Error::Unavailable)?;
         Ok((received > 0).then(|| report[..received].to_vec()))
     }

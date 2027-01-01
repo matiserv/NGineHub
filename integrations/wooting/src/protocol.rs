@@ -37,8 +37,8 @@ pub enum Wire {
     Numbered,
 }
 
-/// Jedyne polecenia, które program potrafi wysłać. Działają na pamięci
-/// roboczej albo tylko czytają.
+/// Zwykłe zapytania Feature i polecenia do pamięci roboczej.
+/// Zapis AKC jest dostępny wyłącznie w osobnej ścieżce Apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Version = 1,
@@ -76,28 +76,21 @@ impl Wire {
     }
 
     /// Dane odpowiedzi, o ile to odpowiedź na to polecenie.
-    fn payload(self, report: &[u8], command: Command) -> Option<Result<&[u8], Error>> {
+    fn payload(self, report: &[u8], command: u8) -> Option<Result<&[u8], Error>> {
         const REFUSED: u8 = 0x66;
         let start = match self {
             Self::Legacy { .. } | Self::Plain { .. } => report,
             Self::Numbered => report.get(1..)?,
         };
         let (head, rest) = start.split_first_chunk::<4>()?;
-        if head[..3] != [self.magic(), MARK, command as u8] {
+        if head[..3] != [self.magic(), MARK, command] {
             return None;
         }
         if head[3] == REFUSED {
             return Some(Err(Error::UnexpectedReply));
         }
-        if self == Wire::Numbered {
-            if head[3] != 0x88 {
-                return Some(Err(Error::UnexpectedReply));
-            }
-            // The first byte is the startup profile. The third is the active
-            // runtime slot, even when the startup slot is zero.
-            if command == Command::ActiveProfile {
-                return Some(rest.get(2..3).ok_or(Error::UnexpectedReply));
-            }
+        if self == Wire::Numbered && head[3] != 0x88 {
+            return Some(Err(Error::UnexpectedReply));
         }
         let (length, data) = match (self, rest) {
             (Self::Legacy { .. }, _) if report.len() == 128 => {
@@ -113,6 +106,14 @@ impl Wire {
         // Never patch a truncated settings message.
         if self == Wire::Numbered && data.len() < usize::from(length) {
             return Some(Err(Error::UnexpectedReply));
+        }
+        if self == Wire::Numbered && command == Command::ActiveProfile as u8 {
+            // Profile index is followed by its namespace on newer firmware.
+            // Linked and onboard profiles can share the same index.
+            if !(1..=2).contains(&length) || (length == 2 && data[1] != 0) {
+                return Some(Err(Error::ChangedMeanwhile));
+            }
+            return Some(Ok(&data[..1]));
         }
         Some(Ok(&data[..data.len().min(length.into())]))
     }
@@ -149,6 +150,25 @@ pub fn ask(port: &mut dyn Port, command: Command, slot: u8) -> Result<Vec<u8>, E
     if !allowed {
         return Err(Error::Unavailable);
     }
+    exchange(port, command as u8, slot, 0)
+}
+
+pub(super) fn advanced_part(port: &mut dyn Port, slot: u8, start: u8) -> Result<Vec<u8>, Error> {
+    if port.wire() != Wire::Numbered || slot >= 4 || start >= 40 {
+        return Err(Error::Unavailable);
+    }
+    exchange(port, Command::Advanced as u8, slot, start)
+}
+
+/// Only after staging the complete advanced-key table on the active bank.
+pub(super) fn save_advanced(port: &mut dyn Port, slot: u8) -> Result<(), Error> {
+    if port.wire() != Wire::Numbered || slot >= 4 || active(port)? != slot {
+        return Err(Error::ChangedMeanwhile);
+    }
+    exchange(port, 0x35, slot, 0).map(|_| ())
+}
+
+fn exchange(port: &mut dyn Port, command: u8, slot: u8, start_item: u8) -> Result<Vec<u8>, Error> {
     // Zaległe raporty należą do wcześniejszych poleceń.
     const MOST_WAITING: usize = 64;
     for _ in 0..MOST_WAITING {
@@ -158,7 +178,7 @@ pub fn ask(port: &mut dyn Port, command: Command, slot: u8) -> Result<Vec<u8>, E
     }
     let wire = port.wire();
     let number = u8::from(wire == Wire::Numbered);
-    port.command(&[number, wire.magic(), MARK, command as u8, slot, 0, 0, 0])?;
+    port.command(&[number, wire.magic(), MARK, command, slot, 0, start_item, 0])?;
     let start = Instant::now();
     while let Some(left) = PATIENCE.checked_sub(start.elapsed()) {
         let Some(report) = port.receive(left)? else {
@@ -386,7 +406,7 @@ pub mod tests {
     /// Wszystkie polecenia ze spisu, które zapisują pamięć, resetują klawiaturę,
     /// wyłączają klawisze albo zmieniają tryb skanowania.
     #[test]
-    fn feature_commands_cannot_save_reset_or_update() {
+    fn ordinary_feature_queries_cannot_save_reset_or_update() {
         use Command::*;
         let allowed = [
             Version,
@@ -441,7 +461,7 @@ pub mod tests {
 
     #[test]
     fn damaged_replies_are_not_read_past_their_end() {
-        let command = Command::ActiveProfile;
+        let command = Command::ActiveProfile as u8;
         for report in [&[][..], &[0xd0], &[0xd0, 0xda, 11], &[1, 0xd1, 0xda, 11]] {
             assert!(LARGE.payload(report, command).is_none());
             assert!(Wire::Numbered.payload(report, command).is_none());

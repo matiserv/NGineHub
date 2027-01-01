@@ -277,6 +277,17 @@ fn report(handle: &Weak<Order>, seen: &Job, status: Status) {
 struct Direct {
     integration: &'static str,
     state: State,
+    /// Zgoda na zapisy w pamięci, z którą ruszył ten wątek.
+    stored: Option<bool>,
+}
+
+/// Które urządzenia z integracji otwiera ten proces. Te ze zgodą na zapisy
+/// w pamięci otwiera zawsze.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    All,
+    Native,
+    Stored,
 }
 
 /// Jak otworzyć światła marki i komu ustępują.
@@ -309,7 +320,12 @@ impl gpui::Global for Services {}
 
 /// Czy ostatni skan znalazł sprzęt, któremu program może wysyłać kolory.
 pub(crate) fn on_desk(id: &str, inventory: &Inventory, layout: Option<&Layout>) -> bool {
-    layout.is_some_and(|layout| Targets::from_inventory(id, inventory, layout, true).any())
+    layout.is_some_and(|layout| {
+        let targets = Targets::from_inventory(id, inventory, layout, true);
+        // Urządzenie ze zgodą obsługuje ten proces, a nie silnik marki.
+        let mut own = targets.instances.iter();
+        own.any(|(part, id)| !inventory.grants.contains_key(&direct::Port::key(*part, id)))
+    })
 }
 
 fn needs_engine(
@@ -542,6 +558,10 @@ pub(crate) fn monitor(entries: &'static [Integration], cx: &mut App) {
     let mut read = 0;
     cx.observe_global::<Inventory>(move |cx| {
         let inventory = cx.global::<Inventory>();
+        if inventory.scanned && !inventory.scanning {
+            // Karty z OpenRGB znają połączenia dopiero po zapisaniu skanu.
+            crate::wear::collect(inventory, cx);
+        }
         // Opisy na otwartej stronie pochodzą z tego samego skanu co lista.
         if !inventory.scanning && read != inventory.generation {
             read = inventory.generation;
@@ -634,6 +654,8 @@ impl Services {
         if !entries
             .iter()
             .any(|e| e.rgb.is_some_and(RgbSupport::uses_inventory) && !(e.isolated)())
+            && inventory.grants.is_empty()
+            && self.direct.borrow().is_empty()
         {
             return;
         }
@@ -673,6 +695,15 @@ impl Services {
         for entry in integrations {
             if !crate::login::allows(entry.id) {
                 continue;
+            }
+            let uses_inventory = entry.rgb.is_some_and(RgbSupport::uses_inventory);
+            if !uses_inventory && inventory.scanned && !(entry.isolated)() {
+                let targets = layout
+                    .as_ref()
+                    .map(|layout| Targets::from_inventory(entry.id, inventory, layout, profile.pc));
+                let none = Opener::alone(|_| None);
+                let targets = targets.unwrap_or_default();
+                self.direct(entry.id, none, targets, inventory, usb_only, Reach::Stored);
             }
             let Some(support) = entry.rgb else { continue };
             if usb_only && !support.uses_inventory() {
@@ -715,7 +746,7 @@ impl Services {
                             targets.clone(),
                             inventory,
                             usb_only,
-                            true,
+                            Reach::Native,
                         );
                     }
                     self.controllers(entry.id, hardware, targets, inventory, usb_only);
@@ -727,7 +758,7 @@ impl Services {
                         _ => continue,
                     };
                     if self.owned.borrow().contains(entry.id) && inventory.scanned {
-                        self.direct(entry.id, opener, targets, inventory, usb_only, false);
+                        self.direct(entry.id, opener, targets, inventory, usb_only, Reach::All);
                     }
                 }
             }
@@ -797,7 +828,7 @@ impl Services {
         targets: Targets,
         inventory: &Inventory,
         usb_only: bool,
-        native_only: bool,
+        reach: Reach,
     ) {
         let mut devices = self.direct.borrow_mut();
         let mine = inventory
@@ -808,16 +839,22 @@ impl Services {
                 if !crate::hardware::direct_allowed(&instance, id) {
                     return None;
                 }
-                if native_only && !crate::hardware::native(&instance) {
-                    return None;
-                }
-                Some((report.device.kind.art(), instance))
+                let part = report.device.kind.art();
+                let key = direct::Port::key(part, &instance);
+                let stored = inventory.grants.get(&key).map(|grant| grant.allowed);
+                let is_ours = match reach {
+                    Reach::All => true,
+                    Reach::Native => stored.is_some() || crate::hardware::native(&instance),
+                    Reach::Stored => stored.is_some(),
+                };
+                is_ours.then_some((key, (part, instance, stored)))
             });
-        let found: HashMap<_, _> = mine
-            .map(|(part, instance)| (direct::Port::key(part, &instance), (part, instance)))
-            .collect();
-        devices.retain(|key, device| device.integration != id || found.contains_key(key));
-        for (key, (part, instance)) in found {
+        let found: HashMap<_, _> = mine.collect();
+        // Zmiana zgody wymaga nowego wątku. Poprzedni odda najpierw światła.
+        devices.retain(|key, device| {
+            device.integration != id || found.get(key).is_some_and(|f| f.2 == device.stored)
+        });
+        for (key, (part, instance, stored)) in found {
             if let Some(device) = devices.get(&key) {
                 retarget(&device.state, targets.clone(), usb_only);
                 continue;
@@ -836,6 +873,7 @@ impl Services {
                 Direct {
                     integration: id,
                     state,
+                    stored,
                 },
             );
             let port = direct::Port {
@@ -850,10 +888,12 @@ impl Services {
                 part,
                 instance,
                 turn,
+                stored: stored.map(|_| crate::wear::MEMORY),
             };
             self.spawn(move || {
-                ngine_core::openrgb::with_native_lights(|| {
-                    direct::run(&port, &handle, &alarm, lamp::Painter::default())
+                ngine_core::openrgb::with_native_lights(|| match stored {
+                    Some(false) => direct::give_back(&port, &handle, &alarm),
+                    _ => direct::run(&port, &handle, &alarm, lamp::Painter::default()),
                 })
             });
         }
@@ -1276,6 +1316,7 @@ mod tests {
             let device = Direct {
                 integration: "direct",
                 state: job(status, mouse.clone()),
+                stored: None,
             };
             services.direct.borrow_mut().insert(key.into(), device);
         }
@@ -1284,6 +1325,7 @@ mod tests {
         let device = Direct {
             integration: "direct",
             state: job(Status::Yielding("Vendor"), mouse.clone()),
+            stored: None,
         };
         services.direct.borrow_mut().insert("c".into(), device);
         assert!(services.status("direct") == Some(Status::Yielding("Vendor")));
@@ -1300,6 +1342,7 @@ mod tests {
             let device = Direct {
                 integration: "twins",
                 state: job(status, both.clone()),
+                stored: None,
             };
             let key = direct::Port::key(Element::Strip, id);
             services.direct.borrow_mut().insert(key, device);
@@ -1309,6 +1352,61 @@ mod tests {
         assert!(obstacle("one").is_none());
         assert!(obstacle("two").is_some());
         assert!(obstacle("three").is_none());
+    }
+
+    #[test]
+    fn consent_starts_a_worker_also_without_a_lighting_driver() {
+        let plain = Integration {
+            rgb: None,
+            ..integration("plain", RgbSupport::Direct(|_| None), || false)
+        };
+        let entries: &'static [Integration] = Box::leak(Box::new([plain]));
+        let services = Services::default();
+        let mut inventory = Inventory {
+            scanned: true,
+            ..Default::default()
+        };
+        for id in ["consented", "other"] {
+            inventory.reports.push(Report {
+                entry: &entries[0],
+                device: DetectedDevice {
+                    kind: DeviceKind::Mouse,
+                    name: "Mouse".into(),
+                    instance: Some(id.into()),
+                    shared_rgb: id == "consented",
+                },
+            });
+        }
+        let profile = SyncProfile {
+            enabled: false,
+            ..Default::default()
+        };
+        let key = direct::Port::key(Element::Mouse, "consented");
+        let mut update = |allowed: Option<bool>| {
+            let grant = |allowed| crate::wear::Grant {
+                allowed,
+                canvas: None,
+            };
+            let grants = allowed.map(|allowed| (key.clone(), grant(allowed)));
+            inventory.grants = Arc::new(grants.into_iter().collect());
+            services.update(entries, profile, &inventory, false);
+            let direct = services.direct.borrow();
+            let found = direct.iter();
+            found
+                .map(|(key, device)| (key.clone(), device.stored, device.state.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert!(update(None).is_empty());
+        let allowed = update(Some(true));
+        assert_eq!(allowed.len(), 1);
+        assert_eq!((&allowed[0].0, allowed[0].1), (&key, Some(true)));
+        let same = update(Some(true));
+        assert!(Arc::ptr_eq(&same[0].2, &allowed[0].2));
+        // Cofnięta zgoda kończy poprzedni wątek, a nowy tylko oddaje światła.
+        let refused = update(Some(false));
+        assert_eq!(refused[0].1, Some(false));
+        assert!(!Arc::ptr_eq(&refused[0].2, &allowed[0].2));
+        assert!(update(None).is_empty());
     }
 
     #[test]

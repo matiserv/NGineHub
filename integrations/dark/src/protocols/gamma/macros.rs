@@ -12,8 +12,7 @@ use std::time::Duration;
 use ngine_core::device::{Error, Setting, Settings};
 
 use super::{
-    KEYS, PARAMETERS, WRITE, ask, attribute, functions, mode, place, read_numbers, send,
-    write_table,
+    KEYS, WRITE, ask, attribute, functions, mode, place, read_numbers, send, write_parameters,
 };
 pub use crate::protocols::macros::press;
 use crate::protocols::{
@@ -199,7 +198,7 @@ impl Plan {
             entry(attribute::MACRO_START, self.span.start),
             entry(attribute::MACRO_COUNT, self.span.count),
         ];
-        write_table(port, PARAMETERS, 0, &entries)
+        write_parameters(port, &entries)
     }
 }
 

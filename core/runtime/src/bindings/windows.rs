@@ -6,6 +6,7 @@ mod raw;
 
 pub use output::send;
 pub(super) use output::type_text;
+pub(super) use raw::Motion;
 pub use raw::Raw;
 
 use super::{PAUSE_KEY, WHEEL_DOWN, WHEEL_UP, valid_output};
@@ -226,9 +227,11 @@ impl Drop for Installed {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Event {
+pub(super) enum Event {
     Button(u16, bool),
     Wheel(u16),
+    Motion(i32, i32),
+    Removed,
 }
 
 fn wheel(delta: i16) -> Option<Event> {
@@ -240,9 +243,10 @@ fn wheel(delta: i16) -> Option<Event> {
 }
 
 impl Event {
-    fn dispatch(self, callback: &mut dyn FnMut(u16, bool) -> bool) -> bool {
+    pub(super) fn dispatch(self, callback: &mut dyn FnMut(u16, bool) -> bool) -> bool {
         let vk = match self {
             Self::Button(vk, _) | Self::Wheel(vk) => vk,
+            Self::Motion(..) | Self::Removed => return false,
         };
         if !source(vk) {
             return false;
@@ -254,6 +258,7 @@ impl Event {
                 callback(vk, false);
                 block
             }
+            Self::Motion(..) | Self::Removed => false,
         }
     }
 }

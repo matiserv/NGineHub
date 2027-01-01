@@ -14,7 +14,7 @@ pub mod vial;
 mod wire;
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::config::Rgb;
 use crate::device::{Choice, Connection, Error, Input, Origin, Setting, Settings, Storage, Unit};
@@ -66,10 +66,54 @@ pub enum Firmware {
 type Taken = BTreeMap<String, Light>;
 
 /// Windows oddaje odpowiedź każdemu otwartemu uchwytowi, więc panel i animacja
-/// rozmawiają na zmianę.
-fn turn() -> MutexGuard<'static, Taken> {
-    static BUS: Mutex<Taken> = Mutex::new(BTreeMap::new());
-    BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+/// rozmawiają na zmianę. Każda klawiatura ma własną kolejkę, bo milczący
+/// odbiornik zatrzymywałby pozostałe na pół sekundy przy każdym pytaniu.
+fn bus(instance: &str) -> &'static Mutex<Taken> {
+    static BUSES: Mutex<BTreeMap<String, &'static Mutex<Taken>>> = Mutex::new(BTreeMap::new());
+    let mut buses = BUSES.lock().unwrap_or_else(PoisonError::into_inner);
+    // Zostaje do końca programu, a urządzeń jest najwyżej kilka.
+    let bus = *buses
+        .entry(instance.to_owned())
+        .or_insert_with(|| Box::leak(Box::default()));
+    drop(buses);
+    bus
+}
+
+fn turn(instance: &str) -> MutexGuard<'static, Taken> {
+    bus(instance).lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A dedicated handle avoids reopening the VIA collection for every key.
+/// Only read-only KC_HE travel queries are permitted during a sweep.
+pub struct TravelReader {
+    lock: &'static Mutex<Taken>,
+    port: HidPort,
+}
+
+impl TravelReader {
+    pub fn keychron(pid: u16, instance: &str) -> Result<Self, Error> {
+        if is_receiver(KEYCHRON, pid) {
+            return Err(Error::OtherModel);
+        }
+        let device = raw_hid(KEYCHRON, pid).open(instance)?;
+        Ok(Self {
+            lock: bus(instance),
+            port: HidPort::new(device).for_travel(),
+        })
+    }
+
+    /// The caller drops an incomplete scan if the settings panel or an RGB
+    /// frame currently owns this keyboard. No reservation spans two calls.
+    pub fn read(&mut self, row: u8, column: u8) -> Result<Option<Report>, Error> {
+        let Ok(_turn) = self.lock.try_lock() else {
+            return Ok(None);
+        };
+        let report = self.port.exchange(request(&[0xa9, 0x30, row, column]))?;
+        if report[..2] != [0xa9, 0x30] {
+            return Err(Error::UnexpectedReply);
+        }
+        Ok(Some(report))
+    }
 }
 
 /// Klawiatura po ponownym podłączeniu albo zmianie efektu klawiszami pokazuje
@@ -105,8 +149,9 @@ impl QmkKeyboard {
         &self,
         action: impl FnOnce(&mut dyn Port, Option<&mut Light>) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let mut taken = turn();
-        let mut port = HidPort(self.collection.open(&self.instance)?, false);
+        // Otwieranie trwa długo, więc animacja na nie nie czeka.
+        let mut port = HidPort::new(self.collection.open(&self.instance)?);
+        let mut taken = turn(&self.instance);
         forget_stale(&mut taken, &self.instance, self.firmware, &mut port)?;
         action(&mut port, taken.get_mut(&self.instance))
     }
@@ -126,9 +171,9 @@ impl QmkKeyboard {
         &self,
         leds: fn(Firmware, &mut dyn Port) -> Result<live::Leds, Error>,
     ) -> Result<Box<dyn Output>, Error> {
-        let _turn = turn();
-        let port = HidPort(self.collection.open(&self.instance)?, false);
         let is_radio = is_receiver(self.collection.vid, self.collection.pid);
+        let port = HidPort::new(self.collection.open(&self.instance)?).for_frames(is_radio);
+        let _turn = turn(&self.instance);
         let lights = live::Live::new(self.firmware, port, self.instance.clone(), leds)?;
         Ok(Box::new(lights.over_radio(is_radio)))
     }
@@ -141,11 +186,9 @@ pub fn talk<T>(
     instance: &str,
     action: impl FnOnce(&mut dyn Port) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    let _turn = turn();
-    action(&mut HidPort(
-        raw_hid(vid, pid).open(instance)?,
-        vid == KEYCHRON,
-    ))
+    let port = HidPort::new(raw_hid(vid, pid).open(instance)?);
+    let _turn = turn(instance);
+    action(&mut port.for_keychron(vid == KEYCHRON))
 }
 
 fn raw_hid(vid: u16, pid: u16) -> Collection {

@@ -16,7 +16,13 @@ While shared RGB controls a device, **Live** shows the last colours sent to it. 
 
 To reuse a Studio setup, save it under **Saved looks** in Studio. Choose the saved look on a device or in a group's editor to copy its effect and parameters. This keeps the desk power setting, group membership and hand-painted keys intact. The picker appears when compatible looks are available.
 
-The gallery reflects the target's capabilities. For example, devices that write every change to onboard memory only offer static effects. Local keyboard history and spectrum effects require their own inputs. Image, screen capture and the shared [Game effect](../sdk/game-rgb/README.md) use Studio. Game sources and views can be set independently for each group. The device panel shows the effective assignment. A device that can stream colours can also keep a copy of a selected script. Groups and game profiles use built-in effects.
+The gallery reflects the target's capabilities. For example, devices that write every change to onboard memory default to static effects. Local keyboard history and spectrum effects require their own inputs. Image, screen capture and the shared [Game effect](../sdk/game-rgb/README.md) use Studio. Game sources and views can be set independently for each group. The device panel shows the effective assignment. A device that can stream colours can also keep a copy of a selected script. Groups and game profiles use built-in effects.
+
+### Animations and device memory
+
+Some devices save each colour to permanent memory. On others the hub cannot confirm whether colours are temporary. If **Lighting → Allow animations and RGB Studio** appears, leave it off for normal use. Turning it on requires confirmation for that individual device. A moving effect can cause up to five writes a second and wear out the device's memory.
+
+The hub keeps a copy of the previous lighting on the PC before sending the first frame. When you stop the effect or withdraw permission, keep the device connected so the hub can restore the settings. Restoring colours cannot undo the wear. For compatible Dark Project keyboards, check the [firmware and persistence tests](dark-project.md#gamma-live-colors) first. Some can use live colours without this option.
 
 ### Give a group its own effect
 

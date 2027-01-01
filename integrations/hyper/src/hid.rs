@@ -19,6 +19,8 @@ use crate::wire::{Job, Port};
 use ngine_core::hid::lent::saving;
 use ngine_core::hid::{HidDevice, HidResult, open_path, paths as present, usb_instance_for_hid};
 
+mod shift;
+
 /// Świeżo podłączone urządzenie bywa jeszcze zajęte przez system.
 const RETRY: Duration = Duration::from_secs(2);
 const ATTEMPTS: u32 = 5;
@@ -28,6 +30,7 @@ pub enum Message {
     Changed,
     Removed(String),
     Send(Target, Command),
+    ForgetMotion(Target),
     /// Rozmowa krok po kroku, na przykład zapis do pamięci urządzenia.
     Run(Target, Port, Job),
     Shutdown,
@@ -36,6 +39,7 @@ pub enum Message {
 /// Zlecenie dla wątku, który pisze do jednego urządzenia.
 enum Task {
     Command(Command),
+    Shift(shift::Order),
     Job(Port, Job),
 }
 
@@ -158,6 +162,7 @@ impl Target {
 
 struct Link {
     target: Target,
+    session: u64,
     /// `None`: z tym urządzeniem nie ma o czym rozmawiać.
     tasks: Option<Sender<Task>>,
 }
@@ -180,6 +185,7 @@ fn manage(rx: Receiver<Message>, events: async_channel::Sender<Event>, watching:
     loop {
         if scan {
             let complete = rescan(&mut links, &mut versions, &events);
+            shift::publish(&links);
             attempts = if complete { 0 } else { attempts.max(1) - 1 };
         }
         scan = false;
@@ -193,6 +199,9 @@ fn manage(rx: Receiver<Message>, events: async_channel::Sender<Event>, watching:
         };
         match message {
             Ok(Message::Send(target, command)) => assign(&links, &target, Task::Command(command)),
+            Ok(Message::ForgetMotion(target)) => {
+                assign(&links, &target, Task::Shift(shift::Order::Forget))
+            }
             Ok(Message::Run(target, port, job)) => assign(&links, &target, Task::Job(port, job)),
             Ok(Message::Removed(path)) => {
                 // Po szybkim powrocie ta sama ścieżka może być znów widoczna.
@@ -203,7 +212,10 @@ fn manage(rx: Receiver<Message>, events: async_channel::Sender<Event>, watching:
             }
             Ok(Message::Changed) => (scan, attempts) = (true, ATTEMPTS),
             Err(RecvTimeoutError::Timeout) => scan = true,
-            Ok(Message::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Message::Shutdown) | Err(RecvTimeoutError::Disconnected) => {
+                shift::shutdown(&links);
+                return;
+            }
         }
     }
 }
@@ -345,7 +357,12 @@ fn connect(target: Target, wireless: bool, events: &async_channel::Sender<Event>
         tasks = Some(tx);
         thread::spawn(move || talk.start(rx));
     }
-    Link { target, tasks }
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    Link {
+        target,
+        tasks,
+        session: NEXT.fetch_add(1, Ordering::Relaxed),
+    }
 }
 
 /// Rozmowa z jednym urządzeniem. Kończy ją dopiero zniknięcie ścieżki, a po
@@ -432,6 +449,9 @@ impl Talk {
                 Change::Awake(awake) => Some(*awake),
                 _ => None,
             });
+            if awake == Some(false) && self.model.max_dpi.is_some() {
+                let _ = self.tasks.send(Task::Shift(shift::Order::Asleep));
+            }
             self.report(changes);
             if let Some(awake) = awake {
                 // Uśpione urządzenie nie odpowiadało, więc pytamy jeszcze raz.
@@ -445,6 +465,7 @@ impl Talk {
 
     fn write(&self, rx: Receiver<Task>) {
         let mut device = None;
+        let mut motion = shift::State::default();
         let poll = self.model.protocol.poll(self.model);
         loop {
             let task = match poll {
@@ -455,27 +476,37 @@ impl Talk {
                 return;
             }
             match task {
-                Ok(Task::Command(command)) => self.obey(command, &mut device),
+                Ok(Task::Command(command)) => {
+                    if let Command::Motion(value) = command {
+                        motion.applied(self.obey(command, &mut device).then_some(value));
+                    } else {
+                        self.obey(command, &mut device);
+                    }
+                }
+                Ok(Task::Shift(order)) => motion.handle(order, &self.target, device.as_ref()),
                 Ok(Task::Job(Port::Mix, job)) => {
                     if !self.sample(&mut device, job) {
                         device = None;
                     }
                 }
                 Ok(Task::Job(port, job)) => self.perform(port, job),
-                Err(RecvTimeoutError::Timeout) => self.obey(Command::Poll, &mut device),
+                Err(RecvTimeoutError::Timeout) => {
+                    self.obey(Command::Poll, &mut device);
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
     }
 
-    fn obey(&self, command: Command, device: &mut Option<HidDevice>) {
+    fn obey(&self, command: Command, device: &mut Option<HidDevice>) -> bool {
         let mut packets = protocol::packets(self.model, command);
         if self.wireless && matches!(command, Command::Refresh | Command::Poll) {
             packets.splice(0..0, protocol::packets(self.model, Command::Reach));
         }
+        let mut complete = !packets.is_empty();
         for packet in packets {
             if !self.alive() {
-                return;
+                return false;
             }
             // Drugie podejście na wypadek, gdyby otwarte połączenie padło.
             for _ in 0..2 {
@@ -487,8 +518,10 @@ impl Talk {
                     _ => *device = None,
                 }
             }
+            complete &= device.is_some();
             thread::sleep(self.model.protocol.pause());
         }
+        complete
     }
 
     // The station writer already owns this interface. Drain stale replies,
@@ -615,10 +648,12 @@ mod tests {
         let mut links = vec![
             Link {
                 target: a.clone(),
+                session: 1,
                 tasks: None,
             },
             Link {
                 target: b.clone(),
+                session: 2,
                 tasks: None,
             },
         ];

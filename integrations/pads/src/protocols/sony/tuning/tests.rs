@@ -370,10 +370,15 @@ fn clones_old_firmware_and_a_low_battery_are_refused_untouched() {
             assert_eq!(memory.working, FACTORY);
         });
     };
-    for year in [b"2020", b"2021", b"    "] {
+    for (year, reason) in [
+        (b"2020", Error::OldFirmware),
+        (b"2021", Error::OldFirmware),
+        (b"2019", Error::OtherModel),
+        (b"    ", Error::OtherModel),
+    ] {
         let fake = Fake::new(Kind::DualSense).with(|memory| memory.year = *year);
         let refused = fake.session(Tuning::Centre).err();
-        assert_eq!(refused, Some(Error::OtherModel));
+        assert_eq!(refused, Some(reason));
         untouched(&fake);
     }
     // Puste ograniczniki podają tylko zamienniki.

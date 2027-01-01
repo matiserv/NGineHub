@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Pobierz na Windows i Linuksa</strong></a> ·
-  <a href="docs/v0.5.0.md">Nowości w v0.5.0</a> ·
+  <a href="docs/v0.5.1.md">Nowości w v0.5.1</a> ·
   <a href="docs/linux.md">Instrukcja dla Linuksa</a> ·
   <a href="#sprzęt">Sprzęt</a> ·
   <a href="#studio-rgb">Studio RGB</a> ·
@@ -73,7 +73,7 @@ Pobierz archiwum dla swojej dystrybucji oraz `SHA256SUMS.txt`. Sprawdź [wymagan
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.5.0-linux-debian13-x64
+cd NGineHub-0.5.1-linux-debian13-x64
 ./nginehub
 ```
 
@@ -107,7 +107,19 @@ Widoki prosty i zaawansowany zachowują wspólny szkic. Telefon pobiera katalog 
 
 ## Sprzęt
 
-Znajdź swój model na [liście urządzeń dla Windows](checked.md). Katalog v0.5.0 zawiera **1834 nazwy**. Dla 10 pozycji potwierdzono działanie na sprzęcie, dla 1718 przewidujemy obsługę, a 106 program tylko rozpoznaje. Obsługa może ograniczać się do odczytu baterii. Sprawdź [zmiany w obsłudze USB w 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) oraz [dotychczasowe funkcje i ograniczenia](docs/v0.4.3.md) swojego wariantu.
+Znajdź swój model na [liście urządzeń dla Windows](checked.md). Katalog v0.5.1 zawiera **1834 nazwy**. Dla 10 pozycji potwierdzono działanie na sprzęcie, dla 1718 przewidujemy obsługę, a 106 program tylko rozpoznaje. Obsługa może ograniczać się do odczytu baterii. Sprawdź [zmiany w obsłudze USB w 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) oraz [dotychczasowe funkcje i ograniczenia](docs/v0.4.3.md) swojego wariantu.
+
+### Klawiatury i myszy
+
+Na [zgodnej klawiaturze](docs/keyboard-controls.md) otwórz zakładkę **Reakcja**. Wybierz jeden klawisz, grupę lub cały zestaw WASD. Na wykresie sprawdzisz punkt aktywacji i odległości Rapid Trigger. Na [Wooting ARM](docs/review-wooting.md#dks-and-socd) przypiszesz akcje do różnych głębokości wciśnięcia i wybierzesz, który z dwóch wciśniętych klawiszy ma pierwszeństwo.
+
+![Wykres skoku i ustawienia reakcji klawisza na symulowanej klawiaturze](docs/images/ux/0.5.1/pl-response.png)
+
+W profilu Windows przypisz [DPI Shift](docs/dpi-shift.md), żeby zmieniać czułość myszy na czas przytrzymania przycisku. Możesz też [ustawić gesty i przełączać warstwy](docs/razer-profiles.md#mouse-gestures-and-dpi-shift).
+
+W sekcji **Analogowe osie Xbox** przypisz klawisze do drążków i spustów. Wybierz **Sprawdź nacisk przez 10 s**, by sprawdzić reakcję osi bez wysyłania danych do gry. Sterowanie w grze wymaga [osobno zainstalowanego sterownika](docs/keyboard-controls.md#analogue-xbox-axes-on-windows). NGinePad jest jeszcze w fazie rozwoju.
+
+![Przypisania i zakres ruchu analogowych osi Xbox w przykładowym profilu klawiatury](docs/images/ux/0.5.1/pl-axes.png)
 
 ### Grafiki urządzeń
 
@@ -380,6 +392,8 @@ Możesz sterować balansem z innego urządzenia niż to, na którym słuchasz. W
 
 W Windows otwórz **Narzędzia → Audio** w NGineHub lub uruchom `audiongine.exe` i włącz **Moduł audio**. Mikser, obróbka mikrofonu, korektor, profile i skróty audio działają w procesie `audiongine-engine.exe`. Po nowej instalacji moduł jest wyłączony. Przy pierwszym uruchomieniu przenosi ustawienia audio z `steelngine.json` do `audiongine.json` obok programu. Hub wznawia pracę modułu tylko wtedy, gdy pozostał włączony. Fizyczne pokrętło ChatMix korzysta ze SteelNGine przy zgodnym sprzęcie SteelSeries. Suwak programowy działa niezależnie.
 
+![ChatMix z równym poziomem gry i czatu oraz wybranym wyjściem USB Audio](docs/images/ux/0.5.1/pl-audio.png)
+
 1. W **Audio → Miks** wybierz wyjście Windows, na którym słychać grę i rozmowę. Aplikacje trafiają domyślnie do kanału **Gra**, a znane komunikatory do **Czat**. W razie potrzeby przenieś aplikację. **Brak** przywraca poziom bazowy i zostawia ją poza miksem. Głośność aplikacji zmienisz też w mikserze Windows i w Xbox Game Bar (**Win+G**).
 2. Wybierz **Suwak** i przesuń balans w stronę gry lub czatu. **Wyśrodkuj** znosi dodatkowe tłumienie. Regulacja działa niezależnie od marki słuchawek. Aplikacje korzystające z jednej [sesji audio Windows](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) mają wspólną głośność.
 3. Wybierz **Pokrętło**, jeśli Twoje słuchawki lub stacja SteelSeries zgłaszają jego położenie.
@@ -537,6 +551,8 @@ W układzie 2D ukryj jedną z dwóch myszy i naciśnij **F5**. We wspólnym RGB 
 | Efekt z obrazu | `--rgb --desk-demo --image-demo --pl` |
 | Edytor OLED w Windows | `--panels --screens --pl` |
 | DPI, odpytywanie i przyciski myszy | `--device --mouse --pl` |
+| Reakcja klawiszy Wooting | `--device --wooting --pl --desk-demo` |
+| Analogowe osie Xbox | `--profiles --keyboard --axes --pl` |
 
 Żeby sprawdzić tłumaczenia, zamień `--pl` na `--en`, `--de` lub `--fr`.
 

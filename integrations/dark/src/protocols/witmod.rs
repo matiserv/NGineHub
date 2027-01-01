@@ -4,7 +4,6 @@
 mod keys;
 mod layout;
 mod live;
-mod session;
 
 use std::{sync::Arc, time::Duration};
 
@@ -14,10 +13,8 @@ use ngine_core::{
     t, trace,
 };
 
-use super::{Family, port::Port};
+use super::{Family, port::Port, retention::Board as _};
 use layout::Model;
-pub(crate) use live::{Action, open, run};
-pub(crate) use session::{Stage, disconnected, state};
 
 const REPORT: u8 = 0x01;
 const REPORT_SIZE: usize = 64;
@@ -161,26 +158,19 @@ impl Board {
         Identity::Own(format!("{}-{}", self.model.code, self.version))
     }
 
-    pub(crate) fn details(&self) -> String {
-        format!(
-            "{} · {} · {}",
-            self.model.name(),
-            self.model.code,
-            self.version
-        )
-    }
-
-    pub(crate) fn shape(&self) -> ngine_core::lights::Shape {
-        self.model.shape()
-    }
-
-    pub(crate) fn compact_or_iso(&self) -> bool {
+    fn compact_or_iso(&self) -> bool {
         self.model.iso
             || matches!(
                 self.model.layout,
                 layout::Layout::Kd68 | layout::Layout::Kd83
             )
     }
+}
+
+/// Położenie części klawiszy wywnioskowano z wyglądu obudowy.
+pub(crate) fn has_unchecked_map(id: &str) -> bool {
+    let state = Board::sessions().state(id);
+    state.is_some_and(|state| state.board.compact_or_iso())
 }
 
 fn check_model(port: &mut dyn Port) -> Result<Board, Error> {
@@ -201,6 +191,11 @@ fn read_lighting(port: &mut dyn Port) -> Result<Lighting, Error> {
         return Err(Error::UnexpectedReply);
     }
     Ok(lighting)
+}
+
+/// Tylko w tym efekcie widać kolory wysyłane przez program.
+fn shows_keys(lighting: &Lighting) -> bool {
+    lighting[field::EFFECT] == PER_KEY && lighting[field::BRIGHTNESS] > 0
 }
 
 impl Family for Witmod {
@@ -230,7 +225,7 @@ impl Family for Witmod {
             .with(Setting::Colour(2), colour(field::SECOND_COLOUR));
         settings.own_name = Some(board.model.name());
         settings.identity = board.identity();
-        session::observe(&self.0, &board, &lighting);
+        Board::sessions().observe(&self.0, &board, shows_keys(&lighting));
         Ok(keys::describe(port, board.model, settings))
     }
 
@@ -289,7 +284,7 @@ impl Witmod {
         send(port, EFFECT, WRITE, &lighting)?;
         // Po zmianie efektu spod klawiszy lub w panelu zatrzymujemy poprzedni
         // strumień. Włączenie efektu 10 odbywa się tylko na żądanie użytkownika.
-        session::observe(&self.0, board, &lighting);
+        Board::sessions().observe(&self.0, board, shows_keys(&lighting));
         if lighting[field::EFFECT] == PER_KEY
             && (old[field::EFFECT] != PER_KEY || lighting[3..6] != old[3..6])
         {
@@ -642,7 +637,7 @@ mod tests {
         assert_eq!((port.writes, port.lighting[0]), (1, 10));
         assert_eq!(port.packets.len(), 8);
         assert_eq!(&port.packets[0][6..9], &[9, 8, 7]);
-        assert!(!state("mode").unwrap().live());
+        assert!(!Board::sessions().state("mode").unwrap().live());
         port.lighting[0] = 4;
         assert_eq!(
             board.write(&mut port, &saved, &before),

@@ -33,7 +33,9 @@ mod macros;
 mod pad;
 mod recovery;
 pub(crate) mod restore;
+mod switches;
 mod view;
+mod wear;
 
 pub(crate) use cache::cached_profiles;
 use light::Light;
@@ -99,7 +101,7 @@ impl TaskGroup {
     fn topic(topic: Topic) -> Self {
         match topic {
             Topic::Keys | Topic::FnKeys | Topic::Macros | Topic::Buttons => Self::Input,
-            Topic::Sticks | Topic::Vibration => Self::Input,
+            Topic::Sticks | Topic::Calibration | Topic::Vibration => Self::Input,
             Topic::Sensitivity | Topic::Response | Topic::Power => Self::Performance,
             Topic::Lighting | Topic::Screen => Self::Visual,
             Topic::Sound | Topic::Equaliser => Self::Audio,
@@ -364,6 +366,7 @@ impl Page {
             .filter(|device| device.matches(self.kind, self.instance.as_deref()))
             .map(|mut device| {
                 let rgb_note = crate::hardware::attach_rgb(self.integration, &mut device, cx);
+                crate::wear::attach(&mut device, cx);
                 let key = light::key(&device);
                 let old = places.iter().position(|place| place.key == key);
                 // Odczyt w tle (np. po podłączeniu drugiej myszy) nie może
@@ -382,7 +385,7 @@ impl Page {
                     {
                         entity.update(cx, |panel, cx| {
                             panel.digital = digital::Monitor::new(self.integration, &device, cx);
-                            panel.light.set_lights(device.lights.clone());
+                            panel.light.set_device(&device);
                             panel.light.set_outputs(crate::rgb_outputs::for_panel(
                                 self.integration,
                                 &device,
@@ -837,11 +840,13 @@ struct Panel {
     fn_layer: bool,
     keyboard_layer: u8,
     matrix_position: Option<(u8, u8)>,
-    magnetic_key: Option<u16>,
+    switches: switches::Selection,
+    read_instance: Option<String>,
     macro_number: Option<u8>,
     travel: Option<(u16, Instant, Option<u8>)>,
     calibration: calibration::State,
     pad: pad::Pad,
+    wear: wear::Wear,
     /// Punkt wykresu trzymany myszą.
     grabbed: Option<Setting>,
     light: Light,
@@ -918,11 +923,13 @@ impl Panel {
             fn_layer: false,
             keyboard_layer: 0,
             matrix_position: None,
-            magnetic_key: None,
+            switches: switches::Selection::default(),
+            read_instance: None,
             macro_number: None,
             travel: None,
             calibration: calibration::State::default(),
             pad: pad::Pad::default(),
+            wear: wear::Wear::default(),
             grabbed: None,
             shown: true,
             rgb_visible: Default::default(),
@@ -1131,6 +1138,13 @@ impl Panel {
             return;
         };
         let (before, after) = ((*draft.stored).clone(), (*draft.edited).clone());
+        if let Some(review) = ngine_core::device::switches::Review::changed(&before, &after)
+            && !self.can_save_switches(&review)
+        {
+            self.failure = Some(Error::ChangedMeanwhile);
+            cx.notify();
+            return;
+        }
         let task = Task::Save(changes(&before, &after));
         // Bez odczytu nie wiadomo, co zmieniła poprzednia nieudana próba, a po
         // wczytaniu oferty liczy się stan sprzed niej.
@@ -1295,6 +1309,7 @@ impl Panel {
         };
         let address = crate::report::address(&self.device.instance, self.device.kind).to_owned();
         let instance = self.device.instance.clone();
+        let requested_instance = instance.clone();
         cx.spawn(async move |panel, cx| {
             let (result, rescue, earlier) = cx
                 .background_spawn(async move {
@@ -1356,6 +1371,30 @@ impl Panel {
                                 outcome = Some(Outcome::Matched);
                             }
                         }
+                        if panel.draft.as_ref().is_none_or(|old| {
+                            !stored.same_profile(&old.stored)
+                                || old.stored.identity != stored.identity
+                                || panel
+                                    .switches
+                                    .ids
+                                    .iter()
+                                    .any(|id| stored.switch(*id).next().is_none())
+                        }) {
+                            panel.switches = switches::Selection::default();
+                        }
+                        // Nowy efekt mógł właśnie odblokować kolory na żywo.
+                        let connection = panel.device.connection.as_ref();
+                        if saving
+                            && connection.is_some_and(|connection| connection.paints_live())
+                            && panel.draft.as_ref().is_some_and(|old| {
+                                [Setting::Effect, Setting::Brightness]
+                                    .iter()
+                                    .any(|own| old.stored.value(*own) != stored.value(*own))
+                            })
+                        {
+                            crate::Inventory::refresh(cx);
+                        }
+                        panel.read_instance = Some(requested_instance);
                         panel.draft = Some(Draft {
                             edited: stored.clone(),
                             outcome,
@@ -1393,18 +1432,29 @@ impl Panel {
         if self.busy() || self.review.is_some() {
             return;
         }
-        if let (Some(draft), Some(connection)) = (&mut self.draft, &self.device.connection)
-            && draft.edited.value(setting) != Some(value)
+        if let (Some(draft), Some(connection)) = (&self.draft, &self.device.connection)
+            && (draft.edited.value(setting) != Some(value)
+                || matches!(setting, Setting::Magnetic(..)) && self.switches.ids.len() > 1)
+            && let Some(edited) = ngine_core::device::switches::edit(
+                connection.as_ref(),
+                &draft.stored,
+                &draft.edited,
+                &self.switches.ids,
+                setting,
+                value,
+            )
         {
-            let mut edited = (*draft.edited).clone();
-            if !edited.set(setting, value) {
-                return;
-            }
+            self.replace_edit(edited);
+        }
+    }
+
+    fn replace_edit(&mut self, edited: Settings) {
+        if let Some(draft) = &mut self.draft {
             if self.warning.take().is_some() {
                 self.failure = None;
             }
             self.confirming_reset = false;
-            draft.edited = Rc::new(connection.reshape_from(&draft.stored, setting, edited));
+            draft.edited = Rc::new(edited);
             draft.outcome = None;
             self.remember_draft();
         }
@@ -1483,7 +1533,7 @@ impl Panel {
             topics.push(Topic::Lighting);
         }
         if self.has_pad() {
-            topics.push(Topic::Sticks);
+            topics.extend([Topic::Sticks, Topic::Calibration]);
         }
         for (setting, _) in self
             .edited()
@@ -1610,6 +1660,7 @@ impl Drop for Panel {
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.find_canvas();
         self.visibility_observer.get_or_insert_with(|| {
             cx.observe_window_visibility(window, |panel, visibility, _, cx| {
                 if !visibility.is_visible() {

@@ -13,6 +13,8 @@ mod service;
 #[cfg(windows)]
 pub(crate) mod windows;
 #[cfg(windows)]
+pub use windows::app_focused as windows_focused;
+#[cfg(windows)]
 pub use windows::{Raw, RecordingPause, begin_recording, recording};
 
 /// Existing integration engines store press and release events instead of
@@ -184,6 +186,58 @@ impl Chord {
     }
 }
 
+/// One optional shortcut per direction, clockwise from up. The threshold is
+/// in device counts, independent of Windows pointer speed and screen edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gesture {
+    pub distance: u16,
+    pub outputs: [Option<Chord>; 4],
+}
+
+impl Default for Gesture {
+    fn default() -> Self {
+        Self {
+            distance: 120,
+            outputs: [0x26, 0x27, 0x28, 0x25].map(|key| {
+                Some(Chord {
+                    key,
+                    ..Default::default()
+                })
+            }),
+        }
+    }
+}
+
+impl Gesture {
+    pub const MIN: u16 = 10;
+    pub const MAX: u16 = 2000;
+
+    fn valid(self) -> bool {
+        (Self::MIN..=Self::MAX).contains(&self.distance)
+            && self.outputs.iter().any(Option::is_some)
+            && self.outputs.iter().flatten().all(|c| valid_output(c.key))
+    }
+
+    /// Resolve only on release. Returning to the starting area or leaving
+    /// the mouse on an ambiguous diagonal cancels the gesture.
+    #[cfg(any(windows, test))]
+    fn resolve(self, x: i32, y: i32) -> Option<Chord> {
+        let ax = u64::from(x.unsigned_abs());
+        let ay = u64::from(y.unsigned_abs());
+        if ax.max(ay) < u64::from(self.distance) || ax.max(ay) * 2 < ax.min(ay) * 3 {
+            return None;
+        }
+        let direction = match (ax > ay, x > 0, y > 0) {
+            (true, true, _) => 1,
+            (true, false, _) => 3,
+            (false, _, true) => 2,
+            (false, _, false) => 0,
+        };
+        self.outputs[direction]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -191,6 +245,9 @@ pub enum Action {
     Macro(u32),
     Disabled,
     Layer,
+    ToggleLayer,
+    Gesture(Gesture),
+    DpiShift(u16),
     NextProfile,
     PreviousProfile,
     Stop,
@@ -238,6 +295,9 @@ pub struct Profile {
     pub app: String,
     pub bindings: Vec<Binding>,
     pub macros: Vec<Macro>,
+    /// Odrębne od cyfrowych przypisań. Stare profile nie włączają kontrolera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axes: Option<crate::analog::Mapping>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +316,7 @@ pub enum Invalid {
     App,
     Assignment,
     Layer,
+    PhysicalMouse,
     Block,
     /// Żaden przycisk nie byłby już lewym przyciskiem myszy.
     LeftClick,
@@ -296,6 +357,15 @@ impl Macro {
 }
 
 impl Profile {
+    /// Exported profiles omit capture policy. Retain the existing replacement
+    /// safety checks unless an action explicitly needs an identified mouse.
+    pub fn validate_portable(&self, mouse: bool) -> Result<(), Invalid> {
+        let physical = self.bindings.iter().any(|b| {
+            matches!(b.action, Action::Gesture(_) | Action::DpiShift(_)) && mouse_key(b.source)
+        });
+        self.validate(mouse, !physical)
+    }
+
     pub fn next_macro_id(&self) -> u32 {
         (1..)
             .find(|&id| self.macros.iter().all(|m| m.id != id))
@@ -319,6 +389,9 @@ impl Profile {
         }
         if self.bindings.len() > MAX_BINDINGS || self.macros.len() > MAX_MACROS {
             return Err(Invalid::Limit);
+        }
+        if self.axes.is_some_and(|axes| mouse || !axes.valid()) {
+            return Err(Invalid::Assignment);
         }
         let mut ids = HashSet::new();
         for m in &self.macros {
@@ -344,8 +417,21 @@ impl Profile {
                     }
                 }
                 Action::Key(c) if !valid_output(c.key) => return Err(Invalid::Assignment),
-                Action::Layer if b.shifted || b.source >= WHEEL_UP => return Err(Invalid::Layer),
-                Action::Layer => layer = true,
+                Action::Layer | Action::ToggleLayer => {
+                    if b.shifted || b.source >= WHEEL_UP {
+                        return Err(Invalid::Layer);
+                    }
+                    layer = true;
+                }
+                Action::Gesture(g) if !g.valid() => return Err(Invalid::Assignment),
+                Action::DpiShift(0) => return Err(Invalid::Assignment),
+                Action::Gesture(_) | Action::DpiShift(_) => {
+                    // The Windows replacement hook cannot identify its mouse.
+                    // A mouse keypad uses per-device Raw Input in both modes.
+                    if !mouse || b.source >= WHEEL_UP || (replace && mouse_key(b.source)) {
+                        return Err(Invalid::PhysicalMouse);
+                    }
+                }
                 Action::Disabled if mouse && !mouse_key(b.source) => {
                     return Err(Invalid::Assignment);
                 }
@@ -356,21 +442,40 @@ impl Profile {
         if !layer && self.bindings.iter().any(|b| b.shifted) {
             return Err(Invalid::Layer);
         }
+        let latched = self
+            .bindings
+            .iter()
+            .any(|b| b.action == Action::ToggleLayer);
+        // Do not let a shifted override hide the way back.
+        if latched
+            && self
+                .bindings
+                .iter()
+                .any(|b| b.action == Action::ToggleLayer && sources.contains(&(b.source, true)))
+        {
+            return Err(Invalid::Layer);
+        }
         // Poza trybem zastępowania przycisk zachowuje też swoją funkcję.
-        if replace && !self.can_click() {
+        if replace
+            && (!self.can_click(false, &sources) || latched && !self.can_click(true, &sources))
+        {
             return Err(Invalid::LeftClick);
         }
         Ok(())
     }
 
-    /// Liczy się warstwa podstawowa. Drugą kończy puszczenie przycisku.
-    fn can_click(&self) -> bool {
-        let base = || self.bindings.iter().filter(|b| !b.shifted);
+    /// A latched layer can remain active after all buttons are released.
+    fn can_click(&self, shifted: bool, sources: &HashSet<(u16, bool)>) -> bool {
+        let active = || {
+            self.bindings.iter().filter(|b| {
+                b.shifted == shifted || (shifted && !sources.contains(&(b.source, true)))
+            })
+        };
         let click = Action::Key(Chord {
             key: LEFT_CLICK,
             ..Default::default()
         });
-        base().all(|b| b.source != LEFT_CLICK) || base().any(|b| b.action == click)
+        active().all(|b| b.source != LEFT_CLICK) || active().any(|b| b.action == click)
     }
 }
 

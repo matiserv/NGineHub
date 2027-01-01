@@ -224,30 +224,54 @@ impl Panel {
                 .unwrap_or(global)
         };
         let actuation = binding(Setting::ActuationPoint, Magnetic::Actuation);
+        let press = binding(Setting::RapidTriggerPress, Magnetic::Press);
         let release = binding(Setting::RapidTriggerRelease, Magnetic::Release);
         let top = binding(Setting::TopDeadZone, Magnetic::Top);
+        let bottom = binding(Setting::BottomDeadZone, Magnetic::Bottom);
+        let secondary = key.map(|id| {
+            let field = if draft
+                .input(Setting::Magnetic(id, Magnetic::DksStart))
+                .is_none()
+                && controls
+                    .iter()
+                    .any(|(s, _)| *s == Setting::Magnetic(id, Magnetic::DksFull))
+            {
+                Magnetic::DksFull
+            } else {
+                Magnetic::Secondary
+            };
+            Setting::Magnetic(id, field)
+        });
         let input = controls
             .iter()
             .find(|(setting, _)| *setting == actuation)?
             .1;
         let (scale, value, unit) = Scale::of(input)?;
+        if unit != Unit::Travel {
+            return None;
+        }
         let full = scale.max.max(1) as f32;
-        let part = |setting| {
-            draft
-                .number(setting)
-                .map_or(0., |value| value as f32 / full)
+        let mm = |setting| match draft.input(setting) {
+            Some(Input::Range {
+                unit: Unit::Travel,
+                value,
+                ..
+            }) => Some(*value),
+            _ => None,
         };
+        let part = |setting| mm(setting).map(|value| value as f32 / full);
         let rapid = draft.is_on(binding(Setting::RapidTrigger, Magnetic::Rapid)) != Some(false);
-        let span = |setting| {
-            let used = rapid && draft.number(setting).is_some();
-            used.then(|| part(setting))
-        };
         let drawing = stage::travel(stage::Travel {
             actuation: value as f32 / full,
-            top: part(top),
-            bottom: part(binding(Setting::BottomDeadZone, Magnetic::Bottom)),
-            press: span(binding(Setting::RapidTriggerPress, Magnetic::Press)),
-            release: span(release),
+            top: part(top).unwrap_or_default(),
+            bottom: part(bottom).unwrap_or_default(),
+            press: part(press).filter(|_| rapid),
+            release: part(release).filter(|_| rapid),
+            secondary: secondary.and_then(part),
+            sample: self
+                .travel
+                .and_then(|(id, _, v)| v.filter(|_| Some(id) == key))
+                .map(|v| f32::from(v) / 100.),
         });
         let area = drag_area(
             self.id("travel").into(),
@@ -268,22 +292,48 @@ impl Panel {
                 .text_color(rgb(TEXT_DIM))
                 .child(text)
         };
-        let legend = |colour: u32, setting: Setting| {
-            row()
-                .gap_2()
-                .child(div().size(px(9.)).rounded_full().bg(rgb(colour)))
-                .child(hint(setting.label()))
-        };
-        let mut notes = row().flex_wrap().gap_4().child(legend(ACCENT, actuation));
-        if span(release).is_some() {
-            notes = notes.child(legend(CHAT, release));
-        }
-        if draft.number(top).is_some() {
-            notes = notes.child(legend(WARNING, top));
+        let mut notes = row().flex_wrap().gap_3();
+        let fields = [
+            (ACCENT, Some(actuation)),
+            (GOOD, secondary),
+            (ACCENT, rapid.then_some(press)),
+            (CHAT, rapid.then_some(release)),
+            (WARNING, Some(top)),
+            (WARNING, Some(bottom)),
+        ];
+        for (colour, item) in fields {
+            let Some(setting) = item else { continue };
+            let Some(depth) = mm(setting) else { continue };
+            let label = match setting {
+                Setting::Magnetic(_, field) => field.label(),
+                _ => setting.label(),
+            };
+            let value = if self.mixed(setting) {
+                t!("device.switch.mixed").into()
+            } else {
+                unit.format(depth)
+            };
+            notes = notes.child(
+                row()
+                    .gap_1()
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(colour)))
+                    .child(hint(format!("{label} · {value}"))),
+            );
         }
         let scene = column()
             .gap_3()
-            .child(card_title(t!("device.travel")))
+            .child(
+                row()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap_2()
+                    .child(card_title(t!("device.travel")))
+                    .child(hint(t!("device.switch.step", unit.format(scale.step)))),
+            )
+            .children(
+                key.filter(|_| self.switches.ids.len() > 1)
+                    .map(|id| hint(t!("device.switch.reference", Magnetic::key(id)))),
+            )
             .child(
                 div()
                     .relative()

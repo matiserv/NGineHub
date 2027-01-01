@@ -35,7 +35,7 @@ fn catalogs() -> &'static [Catalog; 4] {
     macro_rules! languages {
         ($($lang:literal),+) => {
             [$(read!(
-                $lang, "hub", "moments", "osd", "mobile", "mobile_devices", "mobile_system", "steel", "life", "hyper", "tray", "oled", "layout", "ambient",
+                $lang, "hub", "moments", "osd", "mobile", "mobile_devices", "mobile_system", "steel", "life", "hyper", "tray", "oled", "layout", "ambient", "analog",
                 "razer", "razer_strip", "diagnostics", "binding_editor", "profiles", "global", "game_profiles", "studio", "zone_aliases",
                 "device", "nubi", "dark", "genesis", "asus", "corsair", "corsair_nodes", "corsair_link", "argb", "ports", "lights",
                 "alerts", "remote", "scripts", "network", "wooting", "via", "roccat", "endorfy", "coolermaster", "msi", "aim", "pad", "rgbngine"
@@ -93,6 +93,14 @@ pub fn t(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     .into()
 }
 
+/// Store one stable source caption in a device snapshot. Resolve its language
+/// with i18n::label when drawing, including after a live language change.
+#[proc_macro]
+pub fn source_label(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let labels = TokenStream::from(translations(input));
+    quote!(#labels[0]).into()
+}
+
 /// All spellings of a built-in caption, for recognizing legacy OLED templates.
 #[proc_macro]
 pub fn translations(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
@@ -136,7 +144,9 @@ pub fn static_labels(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
         /// Używaj tylko dla stałych etykiet. Imiona, nazwy własne użytkownika
         /// i identyfikatory protokołu pozostają nienaruszone.
         pub fn label(source: &'static str) -> &'static str {
-            let selected = language();
+            label_in(source, language())
+        }
+        fn label_in(source: &'static str, selected: Language) -> &'static str {
             if selected == Language::Pl { return source; }
             let labels = match source {
                 #(#entries)*

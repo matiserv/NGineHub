@@ -1,5 +1,51 @@
 use super::*;
 use ngine_core::device::Value;
+
+#[test]
+fn temporary_shift_requires_readback_and_a_known_profile() {
+    struct Dpi([u8; 3], u8);
+    impl Port for Dpi {
+        fn request(&mut self, frame: &[u8]) -> Result<Vec<u8>, Error> {
+            match frame {
+                [16, 0, 0x81, 0x0f, 0, 0, 0] => Ok(self.0.to_vec()),
+                [16, 0, 0x83, 0x63, 0, 0, 0] => Ok(vec![self.1, 0, self.1, 0]),
+                [17, 0, 0x82, 0x63, x, 0, y, 0, ..] if x == y => {
+                    self.1 = *x;
+                    Ok(vec![0; 3])
+                }
+                _ => panic!("unexpected command {frame:?}"),
+            }
+        }
+    }
+    let mut device = Dpi([1, 4, 0], 16);
+    let (page, old) = live_resolution(&mut device, G700S).unwrap();
+    assert_eq!(old, 800);
+    set_live(&mut device, 400).unwrap();
+    assert_eq!(live_resolution(&mut device, G700S), Ok((page, 400)));
+    device.0[1] += 1;
+    assert_ne!(live_resolution(&mut device, G700S), Ok((page, 400)));
+    device.0 = [0xff; 3];
+    assert_eq!(
+        live_resolution(&mut device, G700S),
+        Err(Error::EmptyProfile)
+    );
+    for pid in [G400, G700S, G500S] {
+        assert!(
+            Mouse::new(pid, "mouse".into())
+                .unwrap()
+                .dpi_shift()
+                .is_some()
+        );
+    }
+    for pid in [0xc24c, G9, C531] {
+        assert!(
+            Mouse::new(pid, "mouse".into())
+                .unwrap()
+                .dpi_shift()
+                .is_none()
+        );
+    }
+}
 struct Fake(Vec<Vec<u8>>);
 impl Port for Fake {
     fn request(&mut self, frame: &[u8]) -> Result<Vec<u8>, Error> {

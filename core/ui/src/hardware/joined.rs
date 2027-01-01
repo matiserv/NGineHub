@@ -2,7 +2,10 @@
 //! i efektów świetlnych z OpenRGB.
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ngine_core::device::{Battery, Connection, Error, Setting, Settings, Storage};
+use ngine_core::{
+    device::{Battery, Connection, Error, Setting, Settings, Storage},
+    lights::Shape,
+};
 
 struct Joined {
     own: Arc<dyn Connection>,
@@ -99,6 +102,15 @@ impl Joined {
 }
 
 impl Connection for Joined {
+    /// OpenRGB zna tylko diody, a klawisze opisuje własny protokół.
+    fn keyboard_shape(&self) -> Option<Shape> {
+        self.own.keyboard_shape()
+    }
+
+    fn paints_live(&self) -> bool {
+        self.own.paints_live()
+    }
+
     fn read(&self) -> Result<Settings, Error> {
         self.join(self.own.read(), self.effects.read())
     }
@@ -141,6 +153,7 @@ mod tests {
     struct Part {
         now: Mutex<Result<Settings, Error>>,
         writes: Mutex<u32>,
+        full: bool,
     }
 
     impl Part {
@@ -150,6 +163,7 @@ mod tests {
             Arc::new(Self {
                 now: Mutex::new(Ok(settings)),
                 writes: Mutex::new(0),
+                full: setting == OWN,
             })
         }
 
@@ -159,6 +173,10 @@ mod tests {
     }
 
     impl Connection for Part {
+        fn keyboard_shape(&self) -> Option<Shape> {
+            Some(Shape::Keys { full: self.full })
+        }
+
         fn read(&self) -> Result<Settings, Error> {
             self.now.lock().unwrap().clone()
         }
@@ -199,6 +217,12 @@ mod tests {
         let now = joined.write(&now, &after).unwrap();
         assert_eq!((own.writes(), effects.writes()), (1, 1));
         assert_eq!((now.is_on(OWN), now.is_on(LIGHT)), (Some(true), Some(true)));
+    }
+
+    #[test]
+    fn the_key_map_comes_from_the_own_protocol() {
+        let (_, _, joined) = parts();
+        assert_eq!(joined.keyboard_shape(), Some(Shape::Keys { full: true }));
     }
 
     #[test]

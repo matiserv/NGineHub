@@ -47,7 +47,7 @@
   "profiles.invalid_app": "Choisissez un fichier EXE. Un seul profil par application.",
   "profiles.invalid_step": "Vérifiez les macros. Ajoutez des étapes et relâchez toutes les touches.",
   "profiles.invalid_key": "Vérifiez les affectations et les macros associées.",
-  "profiles.invalid_layer": "Définissez une touche de couche dans les affectations de base.",
+  "profiles.invalid_layer": "Définissez une touche de couche dans les affectations de base. Laissez les touches de bascule libres sur la seconde couche.",
   "profiles.invalid_block": "Le blocage nécessite le mode de remplacement.",
   "profiles.invalid_left": "Attribuez le clic gauche à un autre bouton dans les affectations de base.",
   "profiles.limit": "Limite de profils, d’affectations ou de macros atteinte.",

@@ -8,6 +8,7 @@ use std::{sync::Arc, time::Duration};
 use ngine_core::{
     config::Rgb,
     device::{Choice, Error, Input, Origin, Setting, Settings, Storage, Topic, Unit},
+    lights::{Shape, form::Form},
     t, trace,
 };
 
@@ -217,6 +218,11 @@ fn save_keys(
 }
 
 impl Family for Terra {
+    fn keyboard_shape(&self) -> Option<Shape> {
+        let keys = PLACES.iter().map(|&(_, code)| code);
+        Some(Form::Compact.shape(keys.chain([entries::FN])))
+    }
+
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
         let lighting = read_lighting(port)?;
         let mut settings = describe_lighting(&lighting);

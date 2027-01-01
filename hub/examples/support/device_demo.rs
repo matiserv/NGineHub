@@ -5,11 +5,15 @@ use std::sync::{Arc, Mutex};
 use ngine_core::{
     config::Rgb,
     device::{
-        Choice, Connection, Error, Input, LightZone, MouseButton, Origin, Profiles, Setting,
-        Settings, SnapPair, Storage, Unit,
+        Choice, Connection, Error, Input, LightZone, Magnetic, MouseButton, Origin, Profiles,
+        Setting, Settings, SnapPair, Storage, Unit,
     },
     layout::Element,
     lights::{Shape, Spot},
+    protocols::onboard::{
+        functions::{self, Functions},
+        pairs,
+    },
 };
 use ngine_ui::panel::{App, PanelView};
 use ngine_ui::{
@@ -21,6 +25,7 @@ use ngine_ui::{
 struct Memory {
     settings: Mutex<Settings>,
     factory: Settings,
+    keyboard: Option<Shape>,
 }
 
 impl Memory {
@@ -28,11 +33,74 @@ impl Memory {
         Some(Arc::new(Self {
             factory: settings.clone(),
             settings: Mutex::new(settings),
+            keyboard: None,
         }))
     }
 }
 
+/// Klawiatura, której diodami program nie steruje. Mapę klawiszy podaje wtedy
+/// samo połączenie. Model wybiera np. `--device "--onboard=ALU104 V2"`.
+pub fn onboard() -> Option<(&'static Integration, Device)> {
+    #[cfg(windows)]
+    if std::env::args().any(|arg| arg == "--wooting") {
+        return Some((&wooting::INTEGRATION, wooting::simulated_keyboard()));
+    }
+    use ngine_core::protocols::sonix::Layout;
+    const MODELS: &[(&Integration, &str, Layout)] = &[
+        (&dark::INTEGRATION, "ALU104 V2", Layout::FULL),
+        (&dark::INTEGRATION, "ALU104 Fuji V2 ISO", Layout::FULL_ISO),
+        (&dark::INTEGRATION, "ALU87B Gamma", Layout::TKL),
+        (&dark::INTEGRATION, "ALU85A", Layout::KEYS_85),
+        (&dark::INTEGRATION, "Terra Nostra V2", Layout::KEYS_81),
+        (
+            &dark::INTEGRATION,
+            "ALU68A Zenith ISO",
+            Layout::PERCENT_65_HOME_ISO,
+        ),
+        (&nubi::INTEGRATION, "NK68 Pro", Layout::PERCENT_65),
+        (&nubi::INTEGRATION, "NK84 ISO", Layout::PERCENT_75_ISO),
+    ];
+    let wanted =
+        std::env::args().find_map(|arg| Some(arg.strip_prefix("--onboard=")?.to_owned()))?;
+    let &(integration, name, layout) = MODELS.iter().find(|model| model.1 == wanted)?;
+    let shape = layout.shape();
+    let keys = choices(&["Fabryczne", "Głośniej"]);
+    let mut settings = settings(Origin::Device)
+        .with(
+            Setting::Effect,
+            Input::choice(
+                0,
+                &choices(&[
+                    ngine_core::t!("device.light.static"),
+                    ngine_core::t!("hub.effect.wave"),
+                ]),
+            ),
+        )
+        .with(Setting::Colour(1), Input::Colour(Rgb(255, 90, 0)));
+    // Fn ma miejsce na rysunku, ale nie wolno go zmienić.
+    for code in (shape.spots().iter().filter_map(|spot| spot.key)).filter(|code| *code != 240) {
+        settings = settings.with(Setting::Key(code), Input::choice(0, &keys));
+    }
+    let device = Device {
+        kind: DeviceKind::Keyboard,
+        name: format!("{} {name}", integration.vendor),
+        instance: format!("preview-{name}"),
+        connection: Some(Arc::new(Memory {
+            factory: settings.clone(),
+            settings: Mutex::new(settings),
+            keyboard: Some(shape),
+        })),
+        lights: None,
+        note: String::new(),
+    };
+    Some((integration, device))
+}
+
 impl Connection for Memory {
+    fn keyboard_shape(&self) -> Option<Shape> {
+        self.keyboard.clone()
+    }
+
     fn read(&self) -> Result<Settings, Error> {
         Ok(self.settings.lock().unwrap().clone())
     }
@@ -40,6 +108,17 @@ impl Connection for Memory {
     fn write(&self, _: &Settings, after: &Settings) -> Result<Settings, Error> {
         *self.settings.lock().unwrap() = after.clone();
         self.read()
+    }
+
+    fn reshape_from(&self, stored: &Settings, setting: Setting, draft: Settings) -> Settings {
+        if stored
+            .input(Setting::Magnetic(4, Magnetic::Actuation))
+            .is_none()
+        {
+            return draft;
+        }
+        let draft = sample_functions().reshape(stored, setting, draft, Setting::Key);
+        pairs::reshape(stored, setting, draft)
     }
 
     fn select_profile(&self, number: u8) -> Result<Settings, Error> {
@@ -83,6 +162,20 @@ fn actions() -> Arc<[Choice]> {
     ])
 }
 
+fn sample_functions() -> Functions {
+    Functions {
+        kinds: &[functions::DKS, functions::MOD_TAP, functions::TOGGLE],
+        keys: &[
+            4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+            27, 28, 29, 44, 225,
+        ],
+        time: 40,
+        has_toggle_delay: false,
+        points: Some(([10, 30, 30, 10], 400)),
+        hides_travel: false,
+    }
+}
+
 fn keyboard() -> Settings {
     let actions = choices(&["Fabryczne", "Głośniej", "Ciszej", "Odtwarzaj lub wstrzymaj"]);
     let mut settings = settings(Origin::Device)
@@ -112,7 +205,34 @@ fn keyboard() -> Settings {
             Input::range(25, 0..=100, 5, Unit::Travel),
         )
         .with(Setting::LockWindowsKey, Input::Toggle(true))
-        .with(Setting::SnapTap(SnapPair::LeftRight), Input::Toggle(true));
+        .with(Setting::SnapTap(SnapPair::LeftRight), Input::Toggle(false))
+        .with(Setting::SnapTap(SnapPair::ForwardBack), Input::Toggle(true));
+    settings = pairs::reshape(
+        &settings,
+        Setting::SnapTap(SnapPair::ForwardBack),
+        settings.clone(),
+    );
+    let functions = sample_functions();
+    for &code in functions.keys {
+        let own = |field| Setting::Magnetic(code.into(), field);
+        settings = settings
+            .with(
+                own(Magnetic::Actuation),
+                Input::range(if code == 26 { 80 } else { 120 }, 10..=400, 5, Unit::Travel),
+            )
+            .with(own(Magnetic::Rapid), Input::Toggle(code != 7))
+            .with(
+                own(Magnetic::Press),
+                Input::range(30, 5..=200, 5, Unit::Travel),
+            )
+            .with(
+                own(Magnetic::Release),
+                Input::range(45, 5..=200, 5, Unit::Travel),
+            );
+        if !SnapPair::ForwardBack.keys().contains(&code) {
+            settings = functions.describe(settings, code, functions::NONE, &Default::default());
+        }
+    }
     for code in (0x04..=0x31).chain(0x33..=0x45).chain([0x49, 0x68, 0x69]) {
         settings = settings
             .with(Setting::Key(code), Input::choice(0, &actions))
@@ -266,6 +386,14 @@ fn microphone() -> Settings {
 
 /// Po jednym urządzeniu na każdy sposób edycji. `keyboard` to nazwa klawiatury.
 pub fn connected(keyboard_name: &str) -> Vec<Device> {
+    // The switches below combine capabilities of several manufacturers.
+    // Keep the existing identity for the OLED, dashboard and RGB fixtures.
+    let keyboard_name =
+        if keyboard_name == KEYBOARD && std::env::args().nth(1).as_deref() == Some("--device") {
+            "HE Demo TKL"
+        } else {
+            keyboard_name
+        };
     let device = |kind: DeviceKind, name: &str, settings, lights: Option<Shape>| Device {
         kind,
         name: name.into(),

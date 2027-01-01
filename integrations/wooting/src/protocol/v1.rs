@@ -137,7 +137,11 @@ mod tests {
             assert_eq!(keys.sent(), [5, 23, 7, 5]);
             let mut corrupt = [0; 128];
             corrupt[..4].copy_from_slice(&[0xd0, 0xda, 5, 0x88]);
-            assert!(wire.payload(&corrupt, Command::V1Active).unwrap().is_err());
+            assert!(
+                wire.payload(&corrupt, Command::V1Active as u8)
+                    .unwrap()
+                    .is_err()
+            );
         }
     }
 }

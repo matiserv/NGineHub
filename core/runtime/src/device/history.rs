@@ -109,6 +109,33 @@ impl Point {
         })
     }
 
+    /// Same światła, do oddania po obrazie, który je zasłonił.
+    pub(crate) fn lights_of(settings: &Settings) -> Option<Self> {
+        let mut point = Self::of(settings)?;
+        let is_light = |entry: &Entry| entry.known().is_some_and(|(s, _)| s.is_light());
+        point.values.retain(is_light);
+        (!point.values.is_empty()).then_some(point)
+    }
+
+    /// Światła nie zależą od liczby poziomów DPI, którą można zmienić, gdy
+    /// obraz jeszcze leci.
+    pub(crate) fn lights_fit(&self, now: &Settings) -> bool {
+        self.physical_profile == now.physical_profile
+            && (self.physical_profile.is_some()
+                || self.profile == now.profiles.map(|profiles| profiles.active))
+            && self.is_from(now)
+    }
+
+    pub(crate) fn same_lights(&self, other: &Self) -> bool {
+        self.physical_profile == other.physical_profile
+            && (self.physical_profile.is_some() || self.profile == other.profile)
+            && self.model == other.model
+    }
+
+    pub(crate) fn apply_lights(&self, now: &Settings, connection: &dyn Connection) -> Settings {
+        apply(&self.values, now, connection)
+    }
+
     fn uses_table(&self) -> bool {
         self.dpi_table.unwrap_or_else(|| {
             self.values

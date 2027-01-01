@@ -322,6 +322,7 @@ pub(super) fn describe(r: &Reading, preview: &ApexPreview) -> Settings {
         if a == 0 {
             continue;
         }
+        s.socd_pairs.push([a.into(), b.into()]);
         let label = format!("{} + {}", Magnetic::key(a.into()), Magnetic::key(b.into()));
         if let Some(mode) = s.number(Setting::Magnetic(a.into(), Magnetic::Socd)) {
             let name = if mode == 128 {

@@ -1,4 +1,5 @@
 //! Edit the existing input deck. Macro editing never executes a macro on demand.
+mod axes;
 use super::*;
 use ngine_core::bindings::{self as b, Binding, Deck, Device, Macro, Playback, Profile, Step};
 type Decks = [(String, String, Device)];
@@ -165,7 +166,16 @@ pub(super) fn items(
     for i in 0..(d.profiles.len() + 1).min(b::MAX_PROFILES) {
         items.push(profile(base, name, &d, i))
     }
-    items.push(assignments(base, name, &d, device.mouse));
+    items.push(assignment_card(
+        base,
+        name,
+        &d,
+        device.mouse,
+        dpi_options(device, access),
+    ));
+    if access.control {
+        axes::cards(base, name, device, &d, items);
+    }
     let macros = &d.profiles[d.selected].macros;
     for m in macros {
         items.push(macro_item(base, name, &d, device.mouse, Some(m)))
@@ -173,7 +183,22 @@ pub(super) fn items(
     if macros.len() < b::MAX_MACROS {
         items.push(macro_item(base, name, &d, device.mouse, None))
     }
-    if !access.devices.is_empty() {
+    if !access.control && uses_control(&d) {
+        for item in &mut items[start..] {
+            for field in &mut item.fields {
+                field["writable"] = false.into();
+            }
+            item.actions.retain(|a| a["id"] == "export");
+            item.field(
+                "control-scope",
+                t!("profiles.title"),
+                "read",
+                t!("binding_editor.dpi_control"),
+                true,
+                false,
+            );
+        }
+    } else if !access.devices.is_empty() {
         for item in &mut items[start..] {
             restrict(item, d.replace);
         }
@@ -231,7 +256,19 @@ fn parse_steps(v: &Value) -> Result<Vec<Step>> {
     }
     Ok(b::compact_steps(out))
 }
+#[cfg(test)]
 pub(super) fn patch(d: &mut Deck, base: &str, name: &str, mouse: bool, a: &Action) -> Result {
+    update(d, base, name, mouse, a, None)
+}
+
+fn update(
+    d: &mut Deck,
+    base: &str,
+    name: &str,
+    mouse: bool,
+    a: &Action,
+    dpi: Option<Dpi>,
+) -> Result {
     let (prefix, n) = a.target.rsplit_once('-').ok_or(Failure::Invalid)?;
     let fields = &a.changes;
     let text = |k: &str| {
@@ -241,12 +278,12 @@ pub(super) fn patch(d: &mut Deck, base: &str, name: &str, mouse: bool, a: &Actio
             .map(|s| s.trim().to_owned())
     };
     if a.target == format!("profile-{base}-bindings") {
-        assignments(base, name, d, mouse).check(a)?;
+        assignment_card(base, name, d, mouse, dpi).check(a)?;
         if let Some(replace) = fields.get("replace") {
             d.replace = replace == true;
         }
         if fields.len() != 1 || !fields.contains_key("replace") {
-            assign(&mut d.profiles[d.selected], a)?;
+            assign(&mut d.profiles[d.selected], a, dpi)?;
         }
     } else if prefix == format!("profile-{base}") {
         let i = n.parse::<usize>().map_err(|_| Failure::Invalid)?;
@@ -424,6 +461,9 @@ fn add_import(d: &mut Deck, mut imported: Profile, only_macro: bool, mouse: bool
 fn authorize(access: &Access, base: &str, deck: &Deck, a: &Action) -> Result {
     if !access.profiles
         || !access.permits(base)
+        || (!access.control
+            && a.action != "export"
+            && (uses_control(deck) || a.target.starts_with(&format!("profile-{base}-axes-"))))
         || (!access.devices.is_empty()
             && a.action != "export"
             && (deck.replace || a.changes.contains_key("replace")))
@@ -496,8 +536,23 @@ pub(super) fn act(decks: &Decks, inputs: &[Device], req: &Request, a: &Action) -
         }
         let imported = dev.import(path).map_err(|_| Failure::Invalid)?;
         add_import(&mut next, imported, single, dev.mouse)?;
+    } else if a.target.starts_with(&format!("profile-{base}-axes-")) {
+        axes::apply(base, name, dev, &mut next, a)?;
     } else {
-        patch(&mut next, base, name, dev.mouse, a)?;
+        update(
+            &mut next,
+            base,
+            name,
+            dev.mouse,
+            a,
+            dpi_options(dev, &req.access),
+        )?;
+    }
+    if !req.access.control && uses_control(&next) {
+        return Err(Failure::Denied);
+    }
+    if next.enabled && crate::bindings::output_error(&next, dev).is_some() {
+        return Err(Failure::Unavailable);
     }
     // Independent files may belong to the same input class. Serialize the
     // conflict check and save so two phone requests cannot enable both.
@@ -511,7 +566,46 @@ pub(super) fn act(decks: &Decks, inputs: &[Device], req: &Request, a: &Action) -
     Ok(Response::RefreshProfiles)
 }
 
+fn uses_control(d: &Deck) -> bool {
+    d.profiles.iter().any(|p| {
+        p.axes.is_some()
+            || p.bindings
+                .iter()
+                .any(|b| matches!(b.action, b::Action::DpiShift(_)))
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Dpi {
+    low: u16,
+    high: u16,
+    single_stage: bool,
+}
+
+impl Dpi {
+    fn default_value(self) -> u16 {
+        400u16.clamp(self.low, self.high)
+    }
+}
+
+fn dpi_options(device: &Device, access: &Access) -> Option<Dpi> {
+    if !access.control || !device.mouse {
+        return None;
+    }
+    let (low, high) = ngine_core::dpi_shift::options(device)?.into_inner();
+    Some(Dpi {
+        low,
+        high,
+        single_stage: ngine_core::dpi_shift::single_stage(device),
+    })
+}
+
+#[cfg(test)]
 pub(super) fn assignments(base: &str, name: &str, d: &Deck, mouse: bool) -> Item {
+    assignment_card(base, name, d, mouse, None)
+}
+
+fn assignment_card(base: &str, name: &str, d: &Deck, mouse: bool, dpi: Option<Dpi>) -> Item {
     use b::Action as Output;
     let p = &d.profiles[d.selected];
     let mut i = Item::new(
@@ -547,20 +641,7 @@ pub(super) fn assignments(base: &str, name: &str, d: &Deck, mouse: bool) -> Item
             t!("binding_editor.base")
         };
         let key = crate::bindings::key_label(item.source);
-        let label = match item.action {
-            Output::Key(chord) => crate::bindings::chord_label(chord),
-            Output::Macro(id) => p
-                .macros
-                .iter()
-                .find(|m| m.id == id)
-                .map(|m| m.name.clone())
-                .unwrap_or_default(),
-            Output::Layer => t!("binding_editor.layer").into(),
-            Output::NextProfile => t!("binding_editor.next").into(),
-            Output::PreviousProfile => t!("binding_editor.previous").into(),
-            Output::Stop => t!("binding_editor.stop").into(),
-            Output::Disabled => t!("binding_editor.disable").into(),
-        };
+        let label = crate::bindings::action_name(item.action, p);
         i.field(
             &format!("item-{n}"),
             &format!("{layer} · {key}"),
@@ -580,7 +661,10 @@ pub(super) fn assignments(base: &str, name: &str, d: &Deck, mouse: bool) -> Item
         std::iter::once((0, t!("mobile.none").to_string())).chain(inputs),
         true,
     );
-    if p.bindings.iter().any(|b| b.action == Output::Layer) {
+    if p.bindings
+        .iter()
+        .any(|b| matches!(b.action, Output::Layer | Output::ToggleLayer))
+    {
         i.field(
             "layer",
             t!("binding_editor.layer"),
@@ -594,7 +678,8 @@ pub(super) fn assignments(base: &str, name: &str, d: &Deck, mouse: bool) -> Item
         ("none", t!("mobile.none")),
         ("default", t!("binding_editor.default")),
         ("disable", t!("binding_editor.disable")),
-        ("layer", t!("binding_editor.layer")),
+        ("layer", t!("binding_editor.hold_layer")),
+        ("toggle-layer", t!("binding_editor.toggle_layer")),
         ("next", t!("binding_editor.next")),
         ("previous", t!("binding_editor.previous")),
         ("stop", t!("binding_editor.stop")),
@@ -602,6 +687,12 @@ pub(super) fn assignments(base: &str, name: &str, d: &Deck, mouse: bool) -> Item
     .into_iter()
     .map(|(k, l)| (k.into(), l.into()))
     .collect();
+    if mouse {
+        actions.push(("gesture".into(), t!("binding_editor.gesture").into()));
+    }
+    if dpi.is_some() {
+        actions.push(("dpi-shift".into(), "DPI Shift".into()));
+    }
     actions.extend(p.macros.iter().map(|m| {
         (
             format!("macro-{}", m.id),
@@ -620,6 +711,94 @@ pub(super) fn assignments(base: &str, name: &str, d: &Deck, mouse: bool) -> Item
         actions,
         true,
     );
+    i.field(
+        "runtime",
+        t!("profiles.title"),
+        "read",
+        t!("binding_editor.running"),
+        true,
+        false,
+    );
+    if mouse {
+        let start = i.fields.len();
+        i.field(
+            "gesture-hint",
+            t!("binding_editor.gesture"),
+            "read",
+            t!("binding_editor.gesture_hint"),
+            true,
+            false,
+        );
+        i.select(
+            "direction",
+            t!("binding_editor.direction"),
+            0,
+            crate::bindings::direction_names().into_iter().enumerate(),
+            true,
+        );
+        i.select(
+            "gesture-key",
+            t!("binding_editor.shortcut"),
+            "keep",
+            [
+                ("keep".to_owned(), t!("mobile.none").to_owned()),
+                (
+                    "off".to_owned(),
+                    t!("binding_editor.direction_off").to_owned(),
+                ),
+            ]
+            .into_iter()
+            .chain(
+                (1..=b::WHEEL_DOWN)
+                    .filter(|k| b::valid_output(*k))
+                    .map(|k| (k.to_string(), crate::bindings::key_label(k))),
+            ),
+            true,
+        );
+        i.range(
+            "distance",
+            t!("binding_editor.distance"),
+            b::Gesture::default().distance.into(),
+            [b::Gesture::MIN.into(), b::Gesture::MAX.into(), 1],
+            "",
+            true,
+        );
+        for field in &mut i.fields[start..] {
+            field["showIf"] = json!({"key":"output","values":["gesture"]});
+        }
+    }
+    if let Some(dpi) = dpi {
+        let start = i.fields.len();
+        i.range(
+            "dpi",
+            "DPI Shift",
+            dpi.default_value().into(),
+            [dpi.low.into(), dpi.high.into(), 1],
+            "DPI",
+            true,
+        );
+        i.field(
+            "dpi-hint",
+            "DPI Shift",
+            "read",
+            t!("binding_editor.dpi_hint"),
+            true,
+            false,
+        );
+        if dpi.single_stage {
+            i.field(
+                "dpi-stage",
+                "DPI Shift",
+                "read",
+                t!("binding_editor.dpi_stage"),
+                true,
+                false,
+            );
+        }
+        for field in &mut i.fields[start..] {
+            field["showIf"] = json!({"key":"output","values":["dpi-shift"]});
+        }
+    }
     for (key, n) in [
         ("ctrl", "Ctrl"),
         ("shift", "Shift"),
@@ -632,7 +811,7 @@ pub(super) fn assignments(base: &str, name: &str, d: &Deck, mouse: bool) -> Item
     i
 }
 
-fn assign(p: &mut Profile, a: &Action) -> Result {
+fn assign(p: &mut Profile, a: &Action, dpi: Option<Dpi>) -> Result {
     use b::Action as Output;
     let on = |key: &str| a.changes.get(key).is_some_and(|v| v == true);
     let text = |key: &str| {
@@ -647,27 +826,77 @@ fn assign(p: &mut Profile, a: &Action) -> Result {
     let shifted = on("layer");
     let output = text("output")?;
     if source == 0
-        || (!output.starts_with("key-") && ["ctrl", "shift", "alt", "win"].iter().any(|k| on(k)))
+        || (output != "gesture"
+            && ["distance", "gesture-key", "direction"]
+                .iter()
+                .any(|k| a.changes.contains_key(*k)))
+        || (output != "dpi-shift" && a.changes.contains_key("dpi"))
+        || (!output.starts_with("key-")
+            && output != "gesture"
+            && ["ctrl", "shift", "alt", "win"].iter().any(|k| on(k)))
     {
         return Err(Failure::Invalid);
     }
+    let chord = |key| b::Chord {
+        key,
+        ctrl: on("ctrl"),
+        shift: on("shift"),
+        alt: on("alt"),
+        win: on("win"),
+    };
     let action = match output {
         "default" => None,
         "disable" => Some(Output::Disabled),
         "layer" => Some(Output::Layer),
+        "toggle-layer" => Some(Output::ToggleLayer),
+        "dpi-shift" => {
+            let options = dpi.ok_or(Failure::Denied)?;
+            let target = a
+                .changes
+                .get("dpi")
+                .and_then(Value::as_u64)
+                .map_or_else(|| options.default_value(), |n| n as u16);
+            Some(Output::DpiShift(target))
+        }
+        "gesture" => {
+            let mut gesture = p
+                .bindings
+                .iter()
+                .find_map(|b| {
+                    if b.source == source
+                        && b.shifted == shifted
+                        && let Output::Gesture(g) = b.action
+                    {
+                        Some(g)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
+            if let Some(distance) = a.changes.get("distance").and_then(Value::as_u64) {
+                gesture.distance = distance as u16;
+            }
+            let direction = text("direction")
+                .unwrap_or("0")
+                .parse::<usize>()
+                .map_err(|_| Failure::Invalid)?;
+            let target = gesture.outputs.get_mut(direction).ok_or(Failure::Invalid)?;
+            *target = match text("gesture-key").unwrap_or("keep") {
+                "keep" => *target,
+                "off" => None,
+                key => Some(chord(key.parse().map_err(|_| Failure::Invalid)?)),
+            };
+            Some(Output::Gesture(gesture))
+        }
         "stop" => Some(Output::Stop),
         "next" => Some(Output::NextProfile),
         "previous" => Some(Output::PreviousProfile),
         s if s.starts_with("macro-") => {
             Some(Output::Macro(s[6..].parse().map_err(|_| Failure::Invalid)?))
         }
-        s if s.starts_with("key-") => Some(Output::Key(b::Chord {
-            key: s[4..].parse().map_err(|_| Failure::Invalid)?,
-            ctrl: on("ctrl"),
-            shift: on("shift"),
-            alt: on("alt"),
-            win: on("win"),
-        })),
+        s if s.starts_with("key-") => Some(Output::Key(chord(
+            s[4..].parse().map_err(|_| Failure::Invalid)?,
+        ))),
         _ => return Err(Failure::Invalid),
     };
     p.bindings
@@ -700,6 +929,67 @@ mod tests {
         a.action = "apply".into();
         a.changes = changes.as_object().unwrap().clone();
         a
+    }
+
+    #[test]
+    fn phone_maps_a_direction_and_retains_other_shortcuts_and_toggle_layer() {
+        let mut d = Deck::default();
+        for change in [
+            json!({"source":"4","output":"toggle-layer"}),
+            json!({"source":"5","layer":true,"output":"gesture","direction":"0","gesture-key":"65","ctrl":true,"distance":70}),
+            json!({"source":"5","layer":true,"output":"gesture","direction":"2","gesture-key":"off"}),
+        ] {
+            let a = binding(&d, change);
+            patch(&mut d, "a", "Mouse", true, &a).unwrap();
+        }
+        let b::Action::Gesture(g) = d.profiles[0].bindings[1].action else {
+            panic!("missing gesture")
+        };
+        assert_eq!(g.distance, 70);
+        assert!(g.outputs[0].unwrap().ctrl);
+        assert_eq!(g.outputs[0].unwrap().key, 65);
+        assert!(g.outputs[2].is_none());
+        assert!(!d.enabled && !d.replace);
+        let a = binding(&d, json!({"source":"6","output":"gesture","direction":"4"}));
+        assert_eq!(patch(&mut d, "a", "Mouse", true, &a), Err(Failure::Invalid));
+    }
+
+    #[test]
+    fn dpi_shift_requires_an_eligible_target_and_control_permission() {
+        let options = Some(Dpi {
+            low: 100,
+            high: 1600,
+            single_stage: false,
+        });
+        let mut d = Deck::default();
+        let mut a = binding(&d, json!({"source":"5","output":"dpi-shift"}));
+        assert_eq!(patch(&mut d, "a", "Mouse", true, &a), Err(Failure::Invalid));
+        let hidden = binding(&d, json!({"dpi":800}));
+        assert_eq!(
+            patch(&mut d, "a", "Mouse", true, &hidden),
+            Err(Failure::Denied)
+        );
+        a.changes.insert("dpi".into(), 1700.into());
+        assert_eq!(
+            update(&mut d, "a", "Mouse", true, &a, options),
+            Err(Failure::Invalid)
+        );
+        a.changes.insert("dpi".into(), 800.into());
+        update(&mut d, "a", "Mouse", true, &a, options).unwrap();
+        assert_eq!(d.profiles[0].bindings[0].action, b::Action::DpiShift(800));
+        assert_eq!(
+            authorize(
+                &Access {
+                    profiles: true,
+                    ..Default::default()
+                },
+                "a",
+                &d,
+                &a
+            ),
+            Err(Failure::Denied)
+        );
+        assert!(!d.enabled && !d.replace);
     }
 
     #[test]

@@ -5,6 +5,11 @@ use crate::hid::{self, HidDevice};
 
 pub(super) const REPORT: usize = 32;
 const REPLY_TIME_MS: i32 = 500;
+/// Uchwyt otwarty w trakcie animacji zbiera odpowiedzi na jej klatki. Więcej
+/// niż dwie pełne kolejki systemu to już strumień bez końca.
+const QUEUED: usize = 128;
+/// Spóźniona klatka zatrzymałaby animację, a zaraz i tak będzie następna.
+const RADIO_FRAME_MS: i32 = 200;
 
 pub type Report = [u8; REPORT];
 
@@ -37,7 +42,46 @@ pub trait Port {
     fn exchange(&mut self, request: Report) -> Result<Report, Error>;
 }
 
-pub(super) struct HidPort(pub HidDevice, pub bool);
+pub(super) struct HidPort {
+    device: HidDevice,
+    is_keychron: bool,
+    reply_ms: i32,
+}
+
+impl HidPort {
+    pub fn new(device: HidDevice) -> Self {
+        Self {
+            device,
+            is_keychron: false,
+            reply_ms: REPLY_TIME_MS,
+        }
+    }
+
+    /// Dopuszcza też własne polecenia marki.
+    pub fn for_keychron(self, is_keychron: bool) -> Self {
+        Self {
+            is_keychron,
+            ..self
+        }
+    }
+
+    pub(super) fn for_travel(self) -> Self {
+        Self {
+            is_keychron: true,
+            reply_ms: 6,
+            ..self
+        }
+    }
+
+    pub fn for_frames(self, is_radio: bool) -> Self {
+        let reply_ms = if is_radio {
+            RADIO_FRAME_MS
+        } else {
+            self.reply_ms
+        };
+        Self { reply_ms, ..self }
+    }
+}
 
 /// Keychron's vendor channel is separate from the generic VIA allow-list.
 /// Only one selected switch may be modified. No reset or calibration.
@@ -78,7 +122,7 @@ fn keychron(request: &Report) -> bool {
 
 impl Port for HidPort {
     fn exchange(&mut self, request: Report) -> Result<Report, Error> {
-        if !(is_allowed(&request) || self.1 && keychron(&request)) {
+        if !(is_allowed(&request) || self.is_keychron && keychron(&request)) {
             return Err(Error::Unavailable);
         }
         let packet = [&[0][..], &request].concat();
@@ -87,23 +131,23 @@ impl Port for HidPort {
         let preview = request[..2] == [0xa9, 0x30];
         let read = |reply: &mut Report, timeout| {
             if preview {
-                self.0.read_key_travel(reply, timeout)
+                self.device.read_key_travel(reply, timeout)
             } else {
-                self.0.read_timeout(reply, timeout)
+                self.device.read_timeout(reply, timeout)
             }
         };
-        for n in 0..32 {
+        for n in 0..=QUEUED {
             if !matches!(read(&mut reply, 0), Ok(1..)) {
                 break;
             }
-            if n == 31 {
+            if n == QUEUED {
                 return Err(Error::Unavailable);
             }
         }
-        hid::send(&self.0, &packet, false).map_err(|_| Error::Unavailable)?;
+        hid::send(&self.device, &packet, false).map_err(|_| Error::Unavailable)?;
         // Vial w odpowiedzi nie powtarza numeru polecenia.
         let repeats = request[0] != VIAL;
-        match read(&mut reply, REPLY_TIME_MS) {
+        match read(&mut reply, self.reply_ms) {
             Ok(REPORT) if !repeats || reply[0] == request[0] => {
                 if matches!(
                     request[0],

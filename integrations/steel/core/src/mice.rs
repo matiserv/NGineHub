@@ -321,6 +321,15 @@ impl Profile {
         )
     }
 
+    /// Only wired models with a single volatile table command. The mouse
+    /// doesn't report the active stage, so the engine must also have sent a
+    /// one-level table successfully during the current USB session.
+    pub fn shift_range(&self) -> Option<std::ops::RangeInclusive<u16>> {
+        let (low, high) = self.dpi_range();
+        (!self.has_battery() && self.dpi.second.is_none() && low > 0 && low < high)
+            .then_some(low..=high)
+    }
+
     pub fn levels(&self) -> usize {
         self.dpi.max
     }

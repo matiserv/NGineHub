@@ -22,6 +22,7 @@ use crate::connection::EngineConnection;
 pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
     let usb = scan.usb();
     if !usb.iter().any(|device| device.vid == VENDOR) {
+        ngine_core::dpi_shift::register(crate::INTEGRATION.id, []);
         return Vec::new();
     }
     if ngine_ui::integration_active(crate::INTEGRATION.id) {
@@ -30,7 +31,9 @@ pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
     for device in usb.iter().filter(|usb| usb.vid == VENDOR) {
         lifengine_device::game_panel::register_screen(device);
     }
-    find(usb, snapshot())
+    let gadgets = snapshot();
+    register_shifts(usb, &gadgets);
+    find(usb, gadgets)
         .into_iter()
         .map(|device| DetectedDevice {
             kind: device.kind,
@@ -39,6 +42,41 @@ pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
             shared_rgb: device.shared_rgb,
         })
         .collect()
+}
+
+fn register_shifts(usb: &[UsbInstance], gadgets: &[Gadget]) {
+    use ngine_core::{device::Error, dpi_shift::Source};
+    let sources = usb
+        .iter()
+        .filter(|device| device.vid == VENDOR)
+        .filter_map(|device| {
+            let instance = device.id.clone();
+            if let Some(mouse) =
+                lifengine_device::legacy_mouse::Mouse::new(device.pid, instance.clone())
+            {
+                return Some((instance, mouse.dpi_shift()?));
+            }
+            let mut candidates = gadgets.iter().filter(|g| g.instance == instance);
+            let gadget = candidates.next()?;
+            if candidates.next().is_some() || !gadget.dpi_shift || gadget.connection == 0 {
+                return None;
+            }
+            let values = &gadget.dpi.as_ref()?.options;
+            let range = *values.iter().min()?..=*values.iter().max()?;
+            let connection = gadget.connection;
+            let source = Source::new(range, move |dpi, held| {
+                let (mut tx, _rx) = ipc::connect().map_err(|_| Error::Unavailable)?;
+                if held.down() {
+                    tx.send(&Command::DpiShift(instance.clone(), connection, dpi))
+                        .map_err(|_| Error::Unavailable)?;
+                    held.wait();
+                }
+                tx.finish().map_err(|_| Error::Unavailable)
+            })
+            .session(connection);
+            Some((device.id.clone(), source))
+        });
+    ngine_core::dpi_shift::register(crate::INTEGRATION.id, sources);
 }
 
 /// Hub włącza światła wykrytym urządzeniom, a tych za odbiornikiem nie wykryje,

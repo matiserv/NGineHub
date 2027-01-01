@@ -170,7 +170,7 @@ const ALU104: Model = Model {
 const ALU104_WIRELESS: Model = Model {
     name: "ALU104 Wireless",
     pid: 0x80cc,
-    layout: Layout::FULL,
+    layout: Layout::FULL.calculator_at(96),
     key_delay: true,
     ..KEYBOARD
 };
@@ -200,8 +200,12 @@ const ALU87_HE: Model = Model {
 /// Nowsze klawiatury z konfiguratorem app.darkproject.eu.
 pub static SONIX: &[Model] = &[
     Model {
+        usb_names: &["ALU104 Onionite Black"],
+        ..ALU104
+    },
+    Model {
+        layout: Layout::FULL.calculator_at(96),
         usb_names: &[
-            "ALU104 Onionite Black",
             "ALU104 Onionite BL",
             "ALU104 Onionite WH",
             "ALU104 Onionite White",
@@ -325,7 +329,7 @@ pub static SONIX: &[Model] = &[
     Model {
         // Ta wersja ma Insert w miejscu Home.
         usb_names: &["Relic"],
-        layout: Layout::PERCENT_65,
+        layout: Layout::PERCENT_65_COMPACT,
         ..RELIC
     },
     Model {

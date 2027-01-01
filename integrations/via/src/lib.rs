@@ -2,6 +2,7 @@
 //! ma na żadnej liście, więc klawiatura sama mówi, co potrafi.
 
 mod art;
+mod axes;
 mod board;
 mod feature;
 mod keychron;
@@ -39,8 +40,22 @@ pub const INTEGRATION: Integration = Integration {
     accent: 0x5fb3ff,
     description: || t!("via.summary"),
     devices: &[DeviceKind::Keyboard],
-    detect: |scan| keyboards(scan).iter().map(Found::detected).collect(),
-    controls: Some(|_| connected().into_iter().map(|p|p.device).collect()),
+    detect: |scan| {
+        let keyboards = keyboards(scan);
+        ngine_core::analog::register(
+            INTEGRATION.id,
+            keyboards.iter().filter_map(|board| {
+                if board.radio.is_some() || board.stock.is_some() {
+                    return None;
+                }
+                let source = keychron::axes::source(&board.board)
+                    .or_else(|| native::mad_axes(&board.board))?;
+                Some((board.board.usb.id.clone(), source))
+            }),
+        );
+        keyboards.iter().map(Found::detected).collect()
+    },
+    controls: Some(|_| connected().into_iter().map(|p| p.device).collect()),
     mount: |tab, _, cx| service::probe_panel(&INTEGRATION, connected, tab, cx),
     startup: None,
     rgb: Some(RgbSupport::Direct(open_lights)),

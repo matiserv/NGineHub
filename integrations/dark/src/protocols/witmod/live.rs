@@ -2,22 +2,17 @@
 //! Dopiero po próbie odłączenia odblokowujemy powtarzanie 0F. W pętli
 //! nie wolno wybierać efektu ani zapisywać mapy w pamięci.
 
-use super::{Board, Model, Stage, check_model, layout::CELLS, read_lighting, session};
-use crate::protocols::{HidPort, port::Port, turn};
-use ngine_core::{
-    config::Rgb,
-    device::{self, Error},
-    hid::Collection,
-    layout::Element,
-    lights::{self, Output, Shape},
-    live::Frame,
-    moment::Moment,
-    openrgb,
+use super::{Board, Model, check_model, layout::CELLS, read_lighting, shows_keys};
+use crate::protocols::{
+    port::Port,
+    retention::{self, Sessions},
 };
-use std::time::{Duration, Instant};
+use ngine_core::{config::Rgb, device::Error, lights::Shape};
 
 const COLOURS: u8 = 0x0f;
 const PAYLOAD: usize = 54;
+
+static SESSIONS: Sessions<Board> = Sessions::new();
 
 pub(super) fn send_frame(port: &mut dyn Port, model: Model, colours: &[Rgb]) -> Result<(), Error> {
     let mut image = [0; CELLS * 3];
@@ -46,134 +41,38 @@ pub(super) fn send_frame(port: &mut dyn Port, model: Model, colours: &[Rgb]) -> 
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
-    Inspect,
-    Sample,
-    Apply,
-    Confirm,
-    Stop,
-}
+/// Klawiatura nie oddaje kolorów, więc wynik próby ocenia użytkownik.
+impl retention::Board for Board {
+    const NAME: &'static str = "Witmod 0416:C345";
+    const USB: (u16, u16) = (0x0416, 0xc345);
+    const SHARED_WITH_OPENRGB: bool = true;
 
-/// Każde otwarcie sprawdza model na tym samym uchwycie, na którym pójdą kolory.
-fn inspect(port: &mut dyn Port, id: &str) -> Result<Board, Error> {
-    let board = check_model(port)?;
-    session::observe(id, &board, &read_lighting(port)?);
-    Ok(board)
-}
-
-fn sample(model: Model) -> Vec<Rgb> {
-    model
-        .keys()
-        .map(|(_, hid)| match hid {
-            41 => Rgb(255, 0, 0),
-            44 => Rgb(0, 255, 0),
-            79 => Rgb(0, 0, 255),
-            _ => Rgb::default(),
-        })
-        .collect()
-}
-
-pub(crate) fn run(place: Collection, id: &str, action: Action) -> Result<(), Error> {
-    let _exclusive = device::exclusive(id)?;
-    let _turn = turn();
-    if action == Action::Stop {
-        let board = session::state(id).ok_or(Error::Unavailable)?.board;
-        return session::change(id, &board, Stage::Manual);
-    }
-    if openrgb::external_active() {
-        return Err(Error::Unavailable);
-    }
-    let mut port = HidPort(place.open(id)?);
-    let before = session::state(id);
-    let board = inspect(&mut port, id)?;
-    if action == Action::Inspect {
-        return Ok(());
-    }
-    if before.is_none_or(|s| s.board != board) {
-        return Err(Error::OtherModel);
-    }
-    let state = session::state(id).ok_or(Error::Unavailable)?;
-    if !state.ready || state.live() {
-        return Err(Error::ChangedMeanwhile);
-    }
-    match action {
-        Action::Sample => {
-            send_frame(&mut port, board.model, &sample(board.model))?;
-            session::change(id, &board, Stage::SampleSent)
-        }
-        Action::Apply => {
-            let key = lights::key(Element::Keyboard, id);
-            let look = lights::load(&key).map_err(|_| Error::LightingUnavailable)?;
-            let frame = lights::paint(&Moment::default(), Element::Keyboard, &board.shape(), &look)
-                .ok_or(Error::LightingUnavailable)?;
-            let mapping = lights::channels::current().mapping(Element::Keyboard, &key);
-            session::change(id, &board, Stage::Manual)?;
-            send_frame(&mut port, board.model, &mapping.frame(&frame).zones)
-        }
-        Action::Confirm => session::change(id, &board, Stage::Verified),
-        Action::Inspect | Action::Stop => unreachable!(),
-    }
-}
-
-pub(crate) fn open(place: Collection, id: &str) -> Option<(Shape, Box<dyn Output>)> {
-    let board = session::state(id)?.board;
-    Some((
-        board.shape(),
-        Box::new(Live {
-            board,
-            place,
-            id: id.into(),
-            port: None,
-        }),
-    ))
-}
-
-struct Live {
-    board: Board,
-    place: Collection,
-    id: String,
-    port: Option<(HidPort, Instant)>,
-}
-
-impl Output for Live {
-    fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        let _turn = turn();
-        let granted = || session::granted(&self.id, &self.board);
-        if openrgb::external_active() {
-            self.port = None;
-            return Err(Error::Unavailable);
-        }
-        if !granted() {
-            self.port = None;
-            return Err(Error::ChangedMeanwhile);
-        }
-        if self.port.is_none() {
-            let mut port = HidPort(self.place.open(&self.id)?);
-            if inspect(&mut port, &self.id)? != self.board || !granted() {
-                return Err(Error::ChangedMeanwhile);
-            }
-            self.port = Some((port, Instant::now()));
-        }
-        let (port, last) = self.port.as_mut().unwrap();
-        // Zmiana efektu skrótem na klawiaturze oddaje jej sterowanie.
-        if last.elapsed() >= Duration::from_secs(2) {
-            session::observe(&self.id, &self.board, &read_lighting(port)?);
-            *last = Instant::now();
-            if !granted() {
-                self.port = None;
-                return Err(Error::ChangedMeanwhile);
-            }
-        }
-        send_frame(port, self.board.model, &frame.zones)
+    fn sessions() -> &'static Sessions<Self> {
+        &SESSIONS
     }
 
-    fn release(&mut self) -> Result<(), Error> {
-        self.port = None;
-        Ok(())
+    fn identify(port: &mut dyn Port) -> Result<Self, Error> {
+        check_model(port)
     }
 
-    fn pause(&self) -> Duration {
-        Duration::from_millis(50)
+    fn is_ready(&self, port: &mut dyn Port) -> Result<bool, Error> {
+        Ok(shows_keys(&read_lighting(port)?))
+    }
+
+    fn details(&self) -> String {
+        format!(
+            "{} · {} · {}",
+            self.model.name(),
+            self.model.code,
+            self.version
+        )
+    }
+
+    fn shape(&self) -> Shape {
+        self.model.shape()
+    }
+
+    fn show(&self, port: &mut dyn Port, colours: &[Rgb], _: Option<&[Rgb]>) -> Result<(), Error> {
+        send_frame(port, self.model, colours)
     }
 }

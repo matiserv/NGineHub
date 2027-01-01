@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/matiserv/NGineHub/releases"><strong>Windows and Linux downloads</strong></a> ·
-  <a href="docs/v0.5.0.md">What's new in v0.5.0</a> ·
+  <a href="docs/v0.5.1.md">What's new in v0.5.1</a> ·
   <a href="docs/linux.md">Linux guide</a> ·
   <a href="#hardware">Hardware</a> ·
   <a href="#rgb-studio">RGB Studio</a> ·
@@ -73,7 +73,7 @@ Download the archive for your distribution and `SHA256SUMS.txt`. Check the [syst
 
 ```sh
 tar -xzf NGineHub-linux-debian13-x64.tar.gz
-cd NGineHub-0.5.0-linux-debian13-x64
+cd NGineHub-0.5.1-linux-debian13-x64
 ./nginehub
 ```
 
@@ -107,7 +107,19 @@ Switch between simple and advanced views without losing a draft. The phone uses 
 
 ## Hardware
 
-Find your model in the [Windows device list](checked.md). Of the **1,834 names** in v0.5.0, 10 have been tested on hardware, 1,718 are expected to work and 106 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
+Find your model in the [Windows device list](checked.md). Of the **1,834 names** in v0.5.1, 10 have been tested on hardware, 1,718 are expected to work and 106 have detection only. Support can be as limited as a battery reading. Check the [USB changes in 0.4.4](docs/v0.4.4.md#what-the-usb-tests-cover) and the [existing connection and feature limits](docs/v0.4.3.md) for your variant.
+
+### Keyboard and mouse controls
+
+Open **Response** on a [compatible keyboard](docs/keyboard-controls.md) to adjust one switch, a group or all of WASD. The graph shows actuation and Rapid Trigger distances. On [Wooting ARM](docs/review-wooting.md#dks-and-socd), assign actions at different depths or choose which key takes priority when you hold two together.
+
+![Keyboard response editor with switch travel and per-key controls on a simulated device](docs/images/ux/0.5.1/en-response.png)
+
+In a Windows profile, use [DPI Shift](docs/dpi-shift.md) to change sensitivity while holding a mouse button. You can also [draw a gesture or switch layers](docs/razer-profiles.md#mouse-gestures-and-dpi-shift).
+
+Under **Analogue Xbox axes**, map key travel to sticks and triggers. Select **Test pressure for 10 s** to preview movement without sending input to a game. Game output requires a [separately installed controller driver](docs/keyboard-controls.md#analogue-xbox-axes-on-windows). The NGinePad driver is still in development.
+
+![Xbox stick and trigger assignments and travel settings in a simulated keyboard profile](docs/images/ux/0.5.1/en-axes.png)
 
 ### Device illustrations
 
@@ -379,6 +391,8 @@ The balance source can be separate from the playback device. Choose an [input so
 
 On Windows, open **Tools → Audio** in NGineHub or launch `audiongine.exe` and turn on **Audio module**. The mixer, microphone processing, EQ, audio profiles and shortcuts run in `audiongine-engine.exe`. New installations start with audio off. The first launch imports audio settings from `steelngine.json` into `audiongine.json` beside the executable. The hub resumes audio only if you left it enabled. The physical ChatMix dial uses SteelNGine for compatible SteelSeries hardware. The software slider works independently.
 
+![ChatMix with the game and chat levels balanced and USB Audio selected as the output](docs/images/ux/0.5.1/en-audio.png)
+
 1. In **Audio → Mixer**, choose the Windows output used by your game and voice chat. Apps join **Game** by default and known voice apps join **Chat**. Move an app if needed. **None** restores the base volume and keeps the app out of the mix. You can also change an app's volume in the Windows volume mixer or in Xbox Game Bar (**Win+G**).
 2. Select **Slider** to adjust the balance with any headset. **Center** removes the extra attenuation. Apps sharing one [Windows audio session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions) share one volume.
 3. Choose **Dial** if your SteelSeries headset or base station reports its position.
@@ -523,6 +537,8 @@ In the 2D layout, hide one of the two mice and press **F5**. Only the visible mo
 | Image effect | `--rgb --desk-demo --image-demo --en` |
 | OLED editor on Windows | `--panels --screens --en` |
 | Mouse DPI, polling rate and buttons | `--device --mouse --en` |
+| Wooting switch response | `--device --wooting --en --desk-demo` |
+| Analogue Xbox axes | `--profiles --keyboard --axes --en` |
 
 Use `--pl`, `--de` or `--fr` in place of `--en` to check translations.
 

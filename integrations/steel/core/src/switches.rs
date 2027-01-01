@@ -5,6 +5,8 @@
 //! (licencja MIT). Klawiatura liczy ugięcie nieliniowo, a każdy model inaczej,
 //! dlatego niczego tu nie wyliczamy pomiędzy wartościami z tabel.
 
+pub mod axes;
+
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 

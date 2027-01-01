@@ -106,6 +106,8 @@ pub struct Inventory {
     pub scanning: bool,
     pub generation: u64,
     pub usb_rgb_board: bool,
+    /// Urządzenia, którym użytkownik pozwolił zapisywać kolory w pamięci.
+    pub(crate) grants: crate::wear::Grants,
 }
 impl gpui::Global for Inventory {}
 
@@ -243,6 +245,7 @@ impl Inventory {
                 generation += 1;
                 next.generation = generation;
                 cx.update(|cx| {
+                    crate::wear::collect(&next, cx);
                     if let Some(services) = cx.try_global::<crate::sync::Services>() {
                         services.refresh_usb(entries, &next);
                     }
@@ -285,6 +288,10 @@ impl Inventory {
         let hardware = ngine_core::adapters::HardwareSnapshot::default();
         let mut reports = Self::with_sdk(entries, &hardware, Some(discovered));
         let rgb_outputs = Self::organize_lighting(&mut reports);
+        let grants = match preview {
+            true => Default::default(),
+            false => crate::wear::sign(&mut reports),
+        };
         #[cfg(windows)]
         let mut rgb_outputs = rgb_outputs;
         #[cfg(windows)]
@@ -315,6 +322,7 @@ impl Inventory {
             scanning: false,
             generation: 0,
             usb_rgb_board: !preview && ngine_core::openrgb::has_usb_rgb_board(hardware.usb()),
+            grants,
         }
     }
 

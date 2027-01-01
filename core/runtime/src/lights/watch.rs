@@ -14,12 +14,13 @@ use std::{
     thread,
 };
 
-const FILES: [&str; 7] = [
+const FILES: [&str; 8] = [
     "argb-outputs.json",
     "lights.json",
     "rgb-outputs.json",
     "rgb-channels.json",
     "rgb-rates.json",
+    "rgb-wear.json",
     // Profil i mapa wspólnego RGB.
     "desk.json",
     "layout.json",

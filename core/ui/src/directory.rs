@@ -10,6 +10,8 @@ pub struct DeviceItem {
     pub connected: bool,
     pub name: String,
     pub detection_only: bool,
+    /// Klucz USB sprzed przełączenia między kablem a odbiornikiem.
+    former: Option<String>,
 }
 
 impl DeviceItem {
@@ -17,6 +19,20 @@ impl DeviceItem {
         self.report.entry.id == provider
             && self.report.device.instance.as_deref() == instance
             && self.functions.iter().any(|r| r.device.kind == kind)
+    }
+
+    /// Nowy klucz urządzenia, które na tej liście stało dotąd pod `instance`.
+    pub(crate) fn moved_from(
+        &self,
+        provider: &str,
+        instance: &str,
+        kind: DeviceKind,
+    ) -> Option<&str> {
+        let now = self.report.device.instance.as_deref()?;
+        (self.connected
+            && self.former.as_deref() == Some(instance)
+            && self.matches(provider, Some(now), kind))
+        .then_some(now)
     }
 
     pub fn rgb(&self) -> bool {
@@ -75,6 +91,28 @@ fn same_card(a: &Report, b: &Report) -> bool {
             && a.device.instance == b.device.instance
 }
 
+/// Kabel i odbiornik mają osobne klucze USB, więc po przełączeniu to samo
+/// urządzenie wraca jako nowe. Przy kilku takich samych sztukach nie zgadujemy.
+fn relinked(old: &DeviceItem, known: &[DeviceItem], items: &[DeviceItem]) -> Option<usize> {
+    use ngine_core::layout::{Link, split_link};
+    // LogiNGine sam łączy kabel z odbiornikiem, po numerze egzemplarza z HID++.
+    if old.report.entry.id == "lifengine" {
+        return None;
+    }
+    let is_radio = |item: &DeviceItem| split_link(model(&item.name)).1 == Some(Link::Radio);
+    let is_twin = |item: &DeviceItem| {
+        let (a, b) = (&old.report, &item.report);
+        a.entry.id == b.entry.id
+            && a.device.kind == b.device.kind
+            && identified(b)
+            && split_link(model(&old.name)).0 == split_link(model(&item.name)).0
+    };
+    let is_alone = known.iter().filter(|item| is_twin(item)).count() == 1;
+    let mut twins = (0..items.len()).filter(|&at| is_twin(&items[at]));
+    let only = twins.next().filter(|_| twins.next().is_none())?;
+    (is_alone && is_radio(old) != is_radio(&items[only])).then_some(only)
+}
+
 impl Directory {
     pub fn refresh(&self, scan: &Inventory) -> Self {
         // The model lists contain data only. Resolve each relevant provider once
@@ -92,6 +130,7 @@ impl Directory {
                 name: report.device.name.clone(),
                 connected: true,
                 detection_only: false,
+                former: None,
             });
         }
         for item in &mut items {
@@ -119,8 +158,14 @@ impl Directory {
             if let Some(i) = items
                 .iter()
                 .position(|new| same_card(&old.report, &new.report))
+                .or_else(|| relinked(old, &self.0, &items))
             {
                 let mut new = items.remove(i);
+                let moved = old.report.device.instance != new.report.device.instance;
+                new.former = match moved {
+                    true => old.report.device.instance.clone(),
+                    false => old.former.clone(),
+                };
                 if model(&old.name) == model(&new.name) {
                     new.name.clone_from(&old.name);
                 }
@@ -204,6 +249,48 @@ mod tests {
         assert!(both.0[0].matches(FIXTURE.id, Some("a"), Mouse));
         assert!(!both.0[0].matches("other", Some("a"), Mouse));
         assert_eq!(both.0[0].name, "Twin #1");
+    }
+
+    #[test]
+    fn the_same_keyboard_on_a_cable_and_over_its_receiver_is_one_card() {
+        let scan = |entries: &[(&str, &str)]| {
+            let mut scan = scan(
+                &entries
+                    .iter()
+                    .map(|&(_, id)| (Keyboard, Some(id)))
+                    .collect::<Vec<_>>(),
+            );
+            for report in &mut scan.reports {
+                let id = report.device.instance.as_deref();
+                let (name, _) = entries
+                    .iter()
+                    .find(|(_, other)| Some(*other) == id)
+                    .unwrap();
+                report.device.name = (*name).into();
+            }
+            scan
+        };
+        let (cable, radio) = (("Q6", "a"), ("Q6 (2.4 GHz)", "b"));
+        let mut list = Directory::default().refresh(&scan(&[radio]));
+        for link in [cable, radio, cable] {
+            list = list.refresh(&scan(&[link]));
+            assert_eq!(list.0.len(), 1);
+            assert!(list.0[0].connected);
+            assert!(list.0[0].matches(FIXTURE.id, Some(link.1), Keyboard));
+            assert_eq!(list.0[0].name, link.0);
+            // Otwarta strona ma trafić na nowy klucz.
+            let before = if link == cable { radio } else { cable };
+            let moved = list.0[0].moved_from(FIXTURE.id, before.1, Keyboard);
+            assert_eq!(moved, Some(link.1));
+            assert_eq!(list.0[0].moved_from(FIXTURE.id, before.1, Mouse), None);
+        }
+        // Odłączona całkiem zostaje na liście, a inny model jej nie zastąpi.
+        let other = list.refresh(&scan(&[("K3 (2.4 GHz)", "c")]));
+        assert_eq!(other.0.len(), 2);
+        assert!(!other.0[0].connected);
+        // Przy dwóch takich samych nie wiadomo, która przeszła na odbiornik.
+        let twins = Directory::default().refresh(&scan(&[cable, ("Q6", "c")]));
+        assert_eq!(twins.refresh(&scan(&[("Q6", "c"), radio])).0.len(), 3);
     }
 
     #[test]

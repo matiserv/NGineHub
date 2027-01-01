@@ -6,6 +6,8 @@ use ngine_core::{
     keys::KEYS,
 };
 
+pub(crate) mod axes;
+
 const TENTH: u16 = 1638;
 
 pub(super) fn supported(pid: u16) -> bool {
@@ -18,8 +20,8 @@ pub(super) fn supported(pid: u16) -> bool {
 /// Translate the hub's physical ANSI rows. These IDs are unrelated to the
 /// addresses of the corresponding LEDs. Omit regional keys and Fn.
 fn keys(pid: u16) -> Vec<(u8, u8)> {
-    let full = matches!(pid, 0x02a6 | 0x02cf);
-    let mini = pid == 0x02b0;
+    let full = matches!(pid, 0x0266 | 0x02a6 | 0x02cf);
+    let mini = matches!(pid, 0x0282 | 0x02b0 | 0x02d1 | 0x02e4);
     let mut col = [0; 6];
     let mut keys = Vec::new();
     for key in KEYS {

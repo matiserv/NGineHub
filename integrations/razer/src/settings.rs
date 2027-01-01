@@ -4,7 +4,7 @@
 pub(crate) mod audio;
 mod connection;
 mod protocol;
-pub(crate) use protocol::live;
+pub(crate) use protocol::{axes, live};
 
 use std::sync::Arc;
 
@@ -13,6 +13,15 @@ use ngine_ui::device_panel::Device;
 
 use crate::detect;
 use connection::RazerDevice;
+
+pub(crate) fn register_shifts(devices: &[UsbInstance]) {
+    let sources = devices.iter().filter_map(|usb| {
+        detect::model(usb)?;
+        let device = RazerDevice::new(usb.pid, usb.id.clone())?;
+        Some((usb.id.clone(), device.dpi_shift()?))
+    });
+    ngine_core::dpi_shift::register(crate::INTEGRATION.id, sources);
+}
 
 pub(crate) fn connected() -> Vec<Device> {
     // Sama lista węzłów PnP nie otwiera uchwytów urządzeń.

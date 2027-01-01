@@ -1,0 +1,61 @@
+; SPDX-License-Identifier: MPL-2.0
+; Windows 11 x64. The driver controls the lifetime of the XUSB interface.
+
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+CatalogFile=NGinePad.cat
+DriverVer=01/01/2027,0.5.1.0
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=NGine,NTamd64.10.0...22000
+
+[NGine.NTamd64.10.0...22000]
+%DeviceName%=NGinePad,ROOT\NGinePad
+
+[SourceDisksNames]
+1=%Media%
+
+[SourceDisksFiles]
+NGinePad.dll=1
+
+[DestinationDirs]
+NGinePad.Copy=13
+
+[NGinePad.Copy]
+NGinePad.dll
+
+[NGinePad.NT]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT
+CopyFiles=NGinePad.Copy
+
+[NGinePad.NT.HW]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.HW
+AddReg=NGinePad.Access
+
+[NGinePad.Access]
+; Reject network and RemoteInteractive logons, including remote administrators.
+; Local interactive processes need both read and write for XInput and control.
+HKR,,Security,,"D:P(D;;GA;;;NU)(D;;GA;;;S-1-5-14)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
+
+[NGinePad.NT.Services]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.Services
+
+[NGinePad.NT.Wdf]
+UmdfService=NGinePad,NGinePad.Service
+UmdfServiceOrder=NGinePad
+
+[NGinePad.Service]
+UmdfLibraryVersion=2.33.0
+ServiceBinary=%13%\NGinePad.dll
+
+[Strings]
+Provider="NGineHub"
+DeviceName="NGinePad Virtual Controller"
+Media="NGinePad Driver Package"

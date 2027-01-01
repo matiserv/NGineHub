@@ -1,59 +1,149 @@
 //! Układy klawiszy. Każdy składa się z części wspólnych dla kilku klawiatur.
 //! Klawisza Fn nie ma na listach, bo nie wolno go zabrać.
 
+use crate::{
+    lights::{Shape, form::Form},
+    protocols::onboard::FN,
+};
+
 /// Miejsce w tabeli klawiszy i kod HID klawisza, który się tam znajduje.
 type Place = (u8, u8);
 
+/// Miejsce Fn jest takie samo we wszystkich układach producenta.
+const FN_SLOT: u8 = 85;
+/// Wyciszenie, ciszej i głośniej, nad blokiem numerycznym.
+const VOLUME_SLOTS: [u8; 3] = [15, 14, 13];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Layout(&'static [&'static [Place]]);
+pub struct Layout {
+    parts: &'static [&'static [Place]],
+    form: Form,
+    /// Klawisze multimedialne mają tylko pełne klawiatury. Kalkulator leży
+    /// w tabeli różnie, więc zapisujemy jego miejsce.
+    calculator: Option<u8>,
+}
 
 impl Layout {
-    pub const PERCENT_65: Self = Self(&[LETTERS, ANSI, RIGHT_CTRL, INSERT]);
-    pub const PERCENT_65_ISO: Self = Self(&[LETTERS, ISO, RIGHT_CTRL, INSERT]);
+    /// Nawigacja w dwóch kolumnach za odstępem, jak w Nubi NK68.
+    pub const PERCENT_65: Self = Self::new(Form::Split, &[LETTERS, ANSI, RIGHT_CTRL, INSERT]);
+    pub const PERCENT_65_ISO: Self = Self::new(Form::Split, &[LETTERS, ISO, RIGHT_CTRL, INSERT]);
+    /// Te same klawisze bez odstępu, z nawigacją w jednej kolumnie.
+    pub const PERCENT_65_COMPACT: Self =
+        Self::new(Form::Compact, &[LETTERS, ANSI, RIGHT_CTRL, INSERT]);
     /// W miejscu Insert ma Home.
-    pub const PERCENT_65_HOME: Self = Self(&[LETTERS, ANSI, RIGHT_CTRL, HOME]);
-    pub const PERCENT_65_HOME_ISO: Self = Self(&[LETTERS, ISO, RIGHT_CTRL, HOME]);
-    pub const PERCENT_75: Self = Self(&[
-        LETTERS,
-        ANSI,
-        RIGHT_CTRL,
-        FUNCTION_ROW,
-        INSERT,
-        HOME,
-        END,
-        PRINT_SCREEN,
-    ]);
-    pub const PERCENT_75_ISO: Self = Self(&[
-        LETTERS,
-        ISO,
-        RIGHT_CTRL,
-        FUNCTION_ROW,
-        INSERT,
-        HOME,
-        END,
-        PRINT_SCREEN,
-    ]);
-    pub const KEYS_81: Self = Self(&[LETTERS, ANSI, FUNCTION_ROW, HOME, END]);
-    pub const KEYS_85: Self = Self(&[
-        LETTERS,
-        ANSI,
-        RIGHT_CTRL,
-        FUNCTION_ROW,
-        INSERT,
-        HOME,
-        END,
-        PRINT_SCREEN,
-        MENU,
-    ]);
-    pub const TKL: Self = Self(TKL);
-    pub const TKL_ISO: Self = Self(TKL_ISO);
-    pub const FULL: Self = Self(FULL);
-    pub const FULL_ISO: Self = Self(FULL_ISO);
+    pub const PERCENT_65_HOME: Self = Self::new(Form::Compact, &[LETTERS, ANSI, RIGHT_CTRL, HOME]);
+    pub const PERCENT_65_HOME_ISO: Self =
+        Self::new(Form::Compact, &[LETTERS, ISO, RIGHT_CTRL, HOME]);
+    pub const PERCENT_75: Self = Self::new(
+        Form::Split,
+        &[
+            LETTERS,
+            ANSI,
+            RIGHT_CTRL,
+            FUNCTION_ROW,
+            INSERT,
+            HOME,
+            END,
+            PRINT_SCREEN,
+        ],
+    );
+    pub const PERCENT_75_ISO: Self = Self::new(
+        Form::Split,
+        &[
+            LETTERS,
+            ISO,
+            RIGHT_CTRL,
+            FUNCTION_ROW,
+            INSERT,
+            HOME,
+            END,
+            PRINT_SCREEN,
+        ],
+    );
+    pub const KEYS_81: Self = Self::new(Form::Compact, &[LETTERS, ANSI, FUNCTION_ROW, HOME, END]);
+    pub const KEYS_85: Self = Self::new(
+        Form::Tenkeyless,
+        &[
+            LETTERS,
+            ANSI,
+            RIGHT_CTRL,
+            FUNCTION_ROW,
+            INSERT,
+            HOME,
+            END,
+            PRINT_SCREEN,
+            MENU,
+        ],
+    );
+    pub const TKL: Self = Self::new(Form::Tenkeyless, TKL);
+    pub const TKL_ISO: Self = Self::new(Form::Tenkeyless, TKL_ISO);
+    pub const FULL: Self = Self::new(Form::Full, FULL).calculator_at(120);
+    pub const FULL_ISO: Self = Self::new(Form::Full, FULL_ISO).calculator_at(120);
+
+    const fn new(form: Form, parts: &'static [&'static [Place]]) -> Self {
+        Self {
+            parts,
+            form,
+            calculator: None,
+        }
+    }
+
+    pub const fn calculator_at(self, slot: u8) -> Self {
+        Self {
+            calculator: Some(slot),
+            ..self
+        }
+    }
 
     /// Miejsce w pamięci i kod HID każdego klawisza układu.
     pub(super) fn keys(self) -> impl Iterator<Item = (usize, u8)> {
-        let places = self.0.iter().copied().flatten();
+        let places = self.parts.iter().copied().flatten();
         places.map(|&(slot, code)| (usize::from(slot), code))
+    }
+
+    fn media(self) -> impl Iterator<Item = u8> {
+        let calculator = self.calculator.into_iter();
+        calculator.flat_map(|slot| [slot].into_iter().chain(VOLUME_SLOTS))
+    }
+
+    /// Miejsca w tabeli wszystkich diod, także Fn i multimediów. W tej samej
+    /// kolejności położenie diod podaje `shape`.
+    pub(super) fn leds(self) -> impl Iterator<Item = u8> {
+        let keys = self.parts.iter().copied().flatten();
+        let keys = keys.map(|&(slot, _)| slot);
+        keys.chain([FN_SLOT]).chain(self.media())
+    }
+
+    /// Położenie klawiszy i ich diod na obudowie.
+    pub fn shape(self) -> Shape {
+        let codes = self.keys().map(|(_, code)| code).chain([FN]);
+        let media = self.media().enumerate();
+        // Nad kolumnami bloku numerycznego.
+        let media = media.map(|(index, _)| (19. + index as f32, 0));
+        self.form.shape_with(codes, media)
+    }
+
+    /// Strefy `shape` rzędami od lewej. Tak odbiornik liczy diody, bo w jego
+    /// klatkach nie ma numerów.
+    pub(super) fn by_rows(self) -> Vec<usize> {
+        const ENTER: u8 = 0x28;
+        const ISO_HASH: u8 = 0x32;
+        let is_iso = self.keys().any(|(_, code)| code == ISO_HASH);
+        let shape = self.shape();
+        let board = shape.board_size();
+        let places = shape.spots().iter().map(|spot| match spot.key {
+            // Wysoki Enter należy u producenta do górnego z dwóch rzędów.
+            Some(ENTER) if is_iso => (14.25, 2.),
+            _ => board.grid((spot.x, spot.y)),
+        });
+        let places: Vec<(f32, f32)> = places.collect();
+        let mut order: Vec<usize> = (0..places.len()).collect();
+        order.sort_by(|&a, &b| {
+            let ((x, row), (other_x, other_row)) = (places[a], places[b]);
+            let rows = row.round().total_cmp(&other_row.round());
+            rows.then(x.total_cmp(&other_x))
+        });
+        order
     }
 
     pub(super) fn slot(self, code: u8) -> usize {
@@ -163,6 +253,7 @@ mod tests {
         for (layout, documented) in [
             (Layout::PERCENT_65, 68),
             (Layout::PERCENT_65_ISO, 69),
+            (Layout::PERCENT_65_COMPACT, 68),
             (Layout::PERCENT_65_HOME, 68),
             (Layout::PERCENT_65_HOME_ISO, 69),
             (Layout::PERCENT_75, 84),
@@ -180,6 +271,84 @@ mod tests {
             let codes: HashSet<_> = keys.iter().map(|key| key.1).collect();
             assert_eq!((slots.len(), codes.len()), (keys.len(), keys.len()));
             assert!(keys.iter().all(|key| key.0 < 128 && key_name(key.1) != "?"));
+
+            // Każda dioda ma własne miejsce w tabeli i na rysunku.
+            let media = if layout.calculator.is_some() { 4 } else { 0 };
+            let leds: HashSet<_> = layout.leds().collect();
+            let shape = layout.shape();
+            let places: HashSet<_> = shape
+                .spots()
+                .iter()
+                .map(|spot| (spot.x.to_bits(), spot.y.to_bits()))
+                .collect();
+            assert_eq!(leds.len(), documented + media);
+            assert_eq!(places.len(), documented + media);
+            let drawn = shape.spots().iter().map(|spot| spot.key);
+            let codes = keys.iter().map(|key| Some(key.1));
+            let others = std::iter::repeat_n(None, media);
+            assert!(drawn.eq(codes.chain([Some(FN)]).chain(others)));
+        }
+    }
+
+    #[test]
+    fn the_receiver_counts_keys_in_the_vendor_order() {
+        // Listy klawiszy modeli 2,4 GHz z app.darkproject.eu, rząd po rzędzie.
+        #[rustfmt::skip]
+        let full: &[&[u8]] = &[
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 99, 100, 102, 96, 15, 14, 13],
+            &[16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 92, 103, 104, 105, 29, 30, 31, 109],
+            &[32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 60, 106, 107, 108, 45, 46, 47, 110],
+            &[48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 76, 61, 62, 63],
+            &[64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 90, 77, 78, 79, 95],
+            &[80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 93, 94],
+        ];
+        #[rustfmt::skip]
+        let full_iso: &[&[u8]] = &[
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 99, 100, 102, 120, 15, 14, 13],
+            full[1],
+            &[32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 76, 106, 107, 108, 45, 46, 47, 110],
+            &[48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 97, 61, 62, 63],
+            &[64, 98, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 90, 77, 78, 79, 95],
+            full[5],
+        ];
+        #[rustfmt::skip]
+        let small: &[&[u8]] = &[
+            &[0, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 92, 104],
+            &[32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 60, 106],
+            &[48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 76, 105],
+            &[64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 90, 108],
+            &[80, 81, 82, 83, 84, 85, 87, 88, 89, 91],
+        ];
+        #[rustfmt::skip]
+        let small_iso: &[&[u8]] = &[
+            small[0],
+            &[32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 76, 106],
+            &[48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 97, 105],
+            &[64, 98, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 90, 108],
+            small[4],
+        ];
+        #[rustfmt::skip]
+        let rest: [&[u8]; 5] = [
+            &[16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 92, 103, 104, 105],
+            &[32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 60, 106, 107, 108],
+            &[48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 76],
+            &[64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 90],
+            &[80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91],
+        ];
+        let functions = &full[0][..14];
+        let keys_85 = [&[functions], &rest[..]].concat();
+        let tkl = [&[&full[0][..16]], &rest[..]].concat();
+        for (layout, rows) in [
+            (Layout::FULL.calculator_at(96), full),
+            (Layout::FULL_ISO, full_iso),
+            (Layout::PERCENT_65_HOME, small),
+            (Layout::PERCENT_65_HOME_ISO, small_iso),
+            (Layout::KEYS_85, &keys_85),
+            (Layout::TKL, &tkl),
+        ] {
+            let leds: Vec<_> = layout.leds().collect();
+            let order: Vec<_> = layout.by_rows().iter().map(|&zone| leds[zone]).collect();
+            assert_eq!(order, rows.concat());
         }
     }
 }

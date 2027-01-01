@@ -7,14 +7,12 @@ use gpui::{
 use ngine_core::{
     config::{Effect, Rgb},
     device::{
-        Input, LightZone, Magnetic, MouseButton, Origin, Setting, Settings, SnapPair, Storage,
-        Topic, Value,
+        Input, LightZone, MouseButton, Origin, Setting, Settings, SnapPair, Storage, Topic, Value,
     },
     fans::{self, FanControl},
     keys::Key,
     layout::Element,
     lights::Shape,
-    protocols::onboard::functions::is_field,
     t,
 };
 
@@ -96,6 +94,7 @@ pub(super) fn icon(topic: Topic) -> Icon {
         Topic::Sensitivity => Icon::Dial,
         Topic::Response => Icon::Bolt,
         Topic::Sticks => Icon::Gamepad,
+        Topic::Calibration => Icon::Dial,
         Topic::Vibration => Icon::Force,
         Topic::Lighting => Icon::Lamp,
         Topic::GameMode => Icon::Gamepad,
@@ -137,7 +136,7 @@ fn shown(input: &Input) -> SharedString {
         Input::Choice { selected, options } => options
             .iter()
             .find(|option| option.value == *selected)
-            .map_or("", |option| option.label)
+            .map_or("", |option| option.caption())
             .into(),
         Input::Range { value, unit, .. } => unit.format(*value).into(),
         Input::Toggle(_) | Input::Colour(_) => "".into(),
@@ -215,6 +214,15 @@ impl Panel {
         } else {
             self.selected_tab(&tabs)
         };
+        // Enabling a pair can remove the last editable field of either key.
+        // Dropping that selection must also remove it from subsequent group writes.
+        if current == Some(Tab::Topic(Topic::Response))
+            && let Some(draft) = &self.draft
+        {
+            self.switches
+                .ids
+                .retain(|&id| draft.edited.switch(id).next().is_some());
+        }
         self.rgb_gallery = current == Some(Tab::Topic(Topic::Lighting)) && self.light.has_editor();
         if self.light.pending() || self.light.is_shared {
             self.light.preview_edits(self.rgb_gallery);
@@ -275,6 +283,11 @@ impl Panel {
                 .into_any_element(),
             Some(Tab::Topic(topic)) => {
                 let content = self.topic(topic, cx);
+                // Zgoda stoi na górze. Pod rysunkiem i efektami nikt by jej nie znalazł.
+                let content = match self.wear_card(cx).filter(|_| topic == Topic::Lighting) {
+                    Some(consent) => column().gap_4().child(consent).child(content),
+                    None => content,
+                };
                 let is_waiting = self.preview.is_some() || self.busy() || self.review.is_some();
                 if is_waiting && !self.pad.is_tuning() {
                     preview_only(content).into_any_element()
@@ -763,8 +776,11 @@ impl Panel {
         if topic == Topic::Macros {
             return self.macros(controls, cx);
         }
+        if topic == Topic::Calibration {
+            return self.pad_calibration(cx);
+        }
         if topic == Topic::Sticks {
-            // Częstotliwość i kalibracja dotyczą całego pada, a nie jednej gałki.
+            // Częstotliwość dotyczy całego pada, a nie jednej gałki.
             let whole = self.range.tab_topic(self.device.kind, Topic::Response) == topic;
             controls.extend(inputs(Topic::Response).filter(|_| whole));
             return self.pad_page(cx).children(self.pad_settings(controls, cx));
@@ -780,74 +796,9 @@ impl Panel {
             })
             .collect();
         switches.dedup();
-        let magnetic = switches.first().copied().map(|first| {
-            let key = self
-                .magnetic_key
-                .filter(|id| switches.contains(id))
-                .unwrap_or(first);
-            controls
-                .retain(|(setting, _)| !matches!(setting, Setting::Magnetic(id, _) if *id != key));
-            // Mod-Tap i Toggle mają też klawiatury ze zwykłymi przełącznikami.
-            let is_magnetic = controls.iter().any(|(setting, _)| match setting {
-                Setting::Magnetic(_, field) => *field != Magnetic::Function && !is_field(*field),
-                setting => *setting == Setting::ActuationPoint,
-            });
-            let choose = select(
-                self.id("magnetic-key"),
-                match is_magnetic {
-                    true => t!("device.magnetic.key"),
-                    false => t!("device.pick_key"),
-                },
-                Magnetic::key(key),
-                switches
-                    .iter()
-                    .map(|id| Magnetic::key(*id).into())
-                    .collect(),
-                self,
-                cx,
-                move |panel, index, _| {
-                    panel.travel = None;
-                    panel.magnetic_key = switches.get(index).copied();
-                },
-            );
-            let preview = self
-                .device
-                .connection
-                .as_ref()
-                .is_some_and(|c| c.can_preview_travel())
-                .then(|| {
-                    let sample = self.travel.and_then(|(_, _, value)| value);
-                    let value = sample
-                        .map(|v| format!("{v}%"))
-                        .unwrap_or_else(|| t!("device.magnetic.no_sample").into());
-                    column()
-                        .gap_1()
-                        .child(switch_enabled(
-                            self.id("preview-travel"),
-                            t!("device.magnetic.preview"),
-                            value,
-                            self.travel.is_some(),
-                            !self.busy(),
-                            cx,
-                            move |panel, cx| panel.preview_travel(key, cx),
-                        ))
-                        .children(sample.map(|v| {
-                            div().h(px(4.)).w_full().rounded_full().bg(rgb(LINE)).child(
-                                div()
-                                    .h_full()
-                                    .rounded_full()
-                                    .bg(rgb(ACCENT))
-                                    .w(gpui::relative(f32::from(v) / 100.)),
-                            )
-                        }))
-                });
-            let calibration = self.calibration(cx);
-            column()
-                .gap_2()
-                .child(choose)
-                .children(preview)
-                .children(calibration)
-        });
+        if !switches.is_empty() {
+            return self.switch_page(draft, &controls, switches, cx);
+        }
         let mut available_layers = controls
             .iter()
             .filter_map(|(setting, _)| match setting {
@@ -980,7 +931,6 @@ impl Panel {
         if !matches!(topic, Topic::Sensitivity | Topic::Buttons) && !self.joined(topic).is_empty() {
             let controls = controls.into_iter();
             return card(topic.title())
-                .children(magnetic)
                 .children(layer_picker)
                 .children(matrix_editor)
                 .children(controls.map(|(setting, input)| self.control(setting, input, cx)));
@@ -1026,9 +976,9 @@ impl Panel {
         let stage = panel_box()
             .overflow_hidden()
             .children(layers)
-            .children(magnetic)
             .children(layer_picker)
             .children(matrix_editor);
+        let stage = stage.children((topic == Topic::GameMode).then(|| self.pair_preview(draft)));
         let stage = match topic {
             Topic::Lighting if self.light.has_editor() || self.digital.is_some() => {
                 self.light_stage(stage, stage_width, cx)
@@ -1912,7 +1862,25 @@ impl Panel {
             }
             _ => self.setting_label(setting),
         };
+        let mixed = self.mixed(setting);
         match input {
+            Input::Toggle(_) if mixed => {
+                let pick = choices(
+                    &id,
+                    None,
+                    &[
+                        (Some(false), t!("device.off")),
+                        (Some(true), t!("device.on")),
+                    ],
+                    cx,
+                    move |panel: &mut Panel, value, _| {
+                        if let Some(on) = value {
+                            panel.change(setting, Value::Toggle(on));
+                        }
+                    },
+                );
+                labeled(format!("{label} · {}", t!("device.switch.mixed")), pick).into_any_element()
+            }
             Input::Toggle(on) => {
                 let on = *on;
                 switch(id, label, "", on, cx, move |panel, _| {
@@ -1932,7 +1900,10 @@ impl Panel {
                     id,
                     label,
                     shown(input),
-                    options.iter().map(|option| option.label.into()).collect(),
+                    options
+                        .iter()
+                        .map(|option| option.caption().into())
+                        .collect(),
                     self,
                     cx,
                     move |panel, index, _| {
@@ -1954,7 +1925,11 @@ impl Panel {
                     id,
                     label,
                     position,
-                    unit.format(*value),
+                    if mixed {
+                        t!("device.switch.mixed").into()
+                    } else {
+                        unit.format(*value)
+                    },
                     ACCENT,
                     self,
                     cx,
@@ -2083,6 +2058,14 @@ impl Panel {
                 notes = notes.child(warning(t!("device.restore_skipped", skipped)));
             }
         }
+        let mut blocked = self.busy();
+        if changed
+            && let Some(review) =
+                ngine_core::device::switches::Review::changed(stored, self.edited()?)
+        {
+            blocked |= !self.can_save_switches(&review);
+            notes = notes.child(self.switch_review(&review));
+        }
         let mut actions = row()
             .flex_none()
             .ml_auto()
@@ -2114,7 +2097,7 @@ impl Panel {
             ));
         }
         if changed || stored.unsaved {
-            actions = actions.child(if self.busy() {
+            actions = actions.child(if blocked {
                 button_with("save-device", Icon::Save, save, false, cx, Self::save)
             } else {
                 primary("save-device", Icon::Save, save, cx, Self::save)

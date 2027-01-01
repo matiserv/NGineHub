@@ -2,6 +2,7 @@
 //! Opis bajtów i źródła są w docs/razer-settings.md.
 
 mod analog;
+pub(crate) use analog::axes;
 mod buttons;
 mod describe;
 pub(crate) mod historic;
@@ -24,6 +25,7 @@ use ngine_core::device::Error;
 pub(super) use describe::reshape;
 pub(super) use memory::{battery, read, select_profile, write};
 pub(super) use models::Model;
+pub(super) use sensitivity::Shift;
 
 /// Raport bez numeru HID. Dopisuje go warstwa transportu.
 pub(super) type Report = [u8; 90];

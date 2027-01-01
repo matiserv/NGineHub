@@ -129,8 +129,8 @@ impl Keyboard {
         })
     }
 
-    /// Diody, którym program wysyła kolory. Dla SONiX nikt nie sprawdził, czy
-    /// takie klatki omijają pamięć.
+    /// Diody, którym program wysyła kolory. SONiX ma do tego polecenie, ale
+    /// na klawiaturach Nubi nikt go jeszcze nie sprawdził.
     fn lights(&self) -> Option<Shape> {
         match self {
             Self::Vial => Some(Shape::Keys { full: false }),

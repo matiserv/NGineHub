@@ -8,9 +8,9 @@ use ngine_ui::extras::{RgbAction, RgbCheck, RgbDetails, RgbStage};
 use std::sync::Mutex;
 
 use super::{
-    Keyboard,
-    witmod::{self, Action, Stage},
-    witmod_place,
+    Keyboard, gamma, gamma_place,
+    retention::{self, Action, Stage},
+    witmod, witmod_place,
 };
 
 struct Board {
@@ -42,18 +42,19 @@ pub const CHECK: RgbCheck = RgbCheck {
 fn describe(id: &str) -> Option<RgbDetails> {
     let boards = BOARDS.lock().unwrap_or_else(|err| err.into_inner());
     let board = boards.iter().find(|board| board.usb.id == id)?;
-    let supported = board.keyboard.is_witmod();
-    let state = supported.then(|| witmod::state(id)).flatten();
-    let stage = supported.then(|| {
-        match state
+    let check = board.keyboard.check(id);
+    let stage = board.keyboard.needs_check().then(|| {
+        match check
             .as_ref()
-            .filter(|state| state.ready)
-            .map(|state| state.stage)
+            .filter(|check| check.ready)
+            .map(|check| check.stage)
         {
             Some(Stage::Manual) => RgbStage::Manual,
             Some(Stage::SampleSent) => RgbStage::SampleSent,
             Some(Stage::Unplugged) => RgbStage::Unplugged,
+            Some(Stage::Stored) => RgbStage::Stored,
             Some(Stage::Verified) => RgbStage::Verified,
+            Some(Stage::Known) => RgbStage::Known,
             None => RgbStage::Inspect,
         }
     });
@@ -64,20 +65,23 @@ fn describe(id: &str) -> Option<RgbDetails> {
             board.usb.pid,
             board.keyboard.note()
         ),
-        board: state.as_ref().map(|state| state.board.details()),
-        verify_map: state.is_some_and(|state| state.board.compact_or_iso()),
+        verify_map: witmod::has_unchecked_map(id),
+        board: check.map(|check| check.details),
+        // Gamma ma własne kolory klawiszy w ustawieniach, więc pojedyncza
+        // klatka z komputera niczego by nie dodała.
+        sends_once: board.keyboard.is_witmod(),
         stage,
     })
 }
 
 fn run(id: &str, action: RgbAction) -> Result<(), Error> {
-    let place = {
+    let (usb, is_witmod) = {
         let boards = BOARDS.lock().unwrap_or_else(|err| err.into_inner());
         let board = boards
             .iter()
-            .find(|board| board.usb.id == id && board.keyboard.is_witmod())
+            .find(|board| board.usb.id == id && board.keyboard.needs_check())
             .ok_or(Error::OtherModel)?;
-        witmod_place(&board.usb)
+        (board.usb.clone(), board.keyboard.is_witmod())
     };
     let command = match action {
         RgbAction::Inspect => Action::Inspect,
@@ -86,5 +90,9 @@ fn run(id: &str, action: RgbAction) -> Result<(), Error> {
         RgbAction::Confirm => Action::Confirm,
         RgbAction::Stop => Action::Stop,
     };
-    witmod::run(place, id, command)
+    if is_witmod {
+        retention::run::<witmod::Board>(witmod_place(&usb), id, command)
+    } else {
+        retention::run::<gamma::live::Board>(gamma_place(&usb), id, command)
+    }
 }

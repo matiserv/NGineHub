@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::{
     device::{Choice, Error, Input, Setting, Settings, SnapPair, key_name},
-    t,
+    i18n::source_label,
 };
 
 /// Z dwóch wciśniętych klawiszy działa ostatni.
@@ -57,10 +57,10 @@ pub fn is_changed(changed: &[Setting]) -> bool {
 fn modes(pair: SnapPair) -> Arc<[Choice]> {
     let [first, second] = pair.keys();
     Choice::list(&[
-        (LAST_INPUT_WINS.into(), t!("device.snap.last")),
+        (LAST_INPUT_WINS.into(), source_label!("device.snap.last")),
         (FIRST_WINS.into(), key_name(first)),
         (SECOND_WINS.into(), key_name(second)),
-        (NEITHER.into(), t!("device.snap.neither")),
+        (NEITHER.into(), source_label!("device.snap.neither")),
     ])
 }
 

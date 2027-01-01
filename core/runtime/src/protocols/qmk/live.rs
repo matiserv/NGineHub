@@ -11,13 +11,17 @@ use crate::device::Error;
 use crate::keys::KEYS;
 use crate::lights::Output;
 use crate::live::Frame;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SET_LEDS: u8 = 0x42;
 /// Tyle diod mieści jeden raport.
 const LEDS_IN_REPORT: usize = 9;
-/// Klatka przez odbiornik trwa około 60 ms i zużywa baterię klawiatury.
-const RADIO_PAUSE: Duration = Duration::from_millis(100);
+/// Jedno polecenie przez odbiornik trwa do 30 ms. Częstsze klatki zajmowałyby
+/// łącze, którym idą też naciśnięcia klawiszy.
+const RADIO_PAUSE: Duration = Duration::from_millis(33);
+/// Przez radio pojedyncza odpowiedź może się zgubić. Dopiero tyle z rzędu
+/// oznacza, że klawiatura śpi.
+const MISSED_FRAMES: u32 = 3;
 
 type Hsv = [u8; 3];
 
@@ -57,6 +61,8 @@ pub(super) struct Live<P: Port> {
     /// Tym uchwytem włączyliśmy już tryb na żywo.
     engaged: bool,
     is_radio: bool,
+    /// Klatki z rzędu bez odpowiedzi, tylko przez radio.
+    missed: u32,
 }
 
 impl<P: Port> Live<P> {
@@ -84,6 +90,7 @@ impl<P: Port> Live<P> {
             shown: Vec::new(),
             engaged: false,
             is_radio: false,
+            missed: 0,
         })
     }
 
@@ -142,9 +149,41 @@ impl<P: Port> Live<P> {
         }
     }
 
+    /// Barwa i jasność to osobne polecenia, a zwykle zmienia się jedno z nich.
     fn show_whole(&mut self, wire: Wire, [hue, saturation, value]: Hsv) -> Result<(), Error> {
-        wire.set(&mut self.port, Field::Colour, [hue, saturation])?;
-        wire.set(&mut self.port, Field::Brightness, [value, 0])
+        let shown = self.shown.first().copied();
+        if shown.is_none_or(|[h, s, _]| [h, s] != [hue, saturation]) {
+            wire.set(&mut self.port, Field::Colour, [hue, saturation])?;
+        }
+        if shown.is_none_or(|[.., v]| v != value) {
+            wire.set(&mut self.port, Field::Brightness, [value, 0])?;
+        }
+        Ok(())
+    }
+
+    /// Czerń nie ma barwy. Wysłana jako biel błysnęłaby przed zgaszeniem, więc
+    /// zostaje poprzednia.
+    fn keep_hue_of_black(&self, colours: &mut [Hsv]) {
+        if self.firmware.wire().is_some()
+            && let (Some([hue, saturation, 0]), Some([old, pale, _])) =
+                (colours.first_mut(), self.shown.first())
+        {
+            (*hue, *saturation) = (*old, *pale);
+        }
+    }
+
+    fn send_frame(&mut self, frame: &Frame) -> Result<(), Error> {
+        let mut taken = turn(&self.instance);
+        if !self.engaged {
+            self.take_over(&mut taken)?;
+            self.engaged = true;
+        }
+        let mut colours = self.colours(frame);
+        self.keep_hue_of_black(&mut colours);
+        let sent = self.show(&colours);
+        // Po błędzie nie wiadomo, co doszło, więc następna klatka idzie cała.
+        self.shown = if sent.is_ok() { colours } else { Vec::new() };
+        sent
     }
 
     fn show_leds(&mut self, colours: &[Hsv]) -> Result<(), Error> {
@@ -164,28 +203,39 @@ impl<P: Port> Live<P> {
 
 impl<P: Port> Output for Live<P> {
     fn usual_pause(&self) -> Duration {
-        if self.is_radio {
-            RADIO_PAUSE
-        } else {
-            self.pause().max(Duration::from_millis(25))
+        match self.firmware.wire() {
+            _ if self.is_radio => RADIO_PAUSE,
+            // Jeden kolor to najwyżej dwa raporty, czyli poniżej milisekundy.
+            Some(_) => self.pause(),
+            None => self.pause().max(Duration::from_millis(25)),
         }
     }
 
     fn send(&mut self, frame: &Frame) -> Result<(), Error> {
-        let mut taken = turn();
-        if !self.engaged {
-            self.take_over(&mut taken)?;
-            self.engaged = true;
+        let sent = self.send_frame(frame);
+        if !self.is_radio || sent != Err(Error::Unavailable) {
+            self.missed = 0;
+            return sent;
         }
-        let colours = self.colours(frame);
-        let sent = self.show(&colours);
-        // Po błędzie nie wiadomo, co doszło, więc następna klatka idzie cała.
-        self.shown = if sent.is_ok() { colours } else { Vec::new() };
-        sent
+        self.missed += 1;
+        if self.missed < MISSED_FRAMES {
+            return Ok(());
+        }
+        self.missed = 0;
+        Err(Error::Asleep)
+    }
+
+    /// Po zgubionej odpowiedzi nieruchomy obraz trzeba wysłać jeszcze raz.
+    fn refresh(&self) -> bool {
+        self.missed > 0
+    }
+
+    fn refresh_at(&self) -> Option<Instant> {
+        (self.missed > 0).then(Instant::now)
     }
 
     fn release(&mut self) -> Result<(), Error> {
-        let mut taken = turn();
+        let mut taken = turn(&self.instance);
         self.engaged = false;
         let Some(own) = taken.get(&self.instance).copied() else {
             return Ok(());
@@ -462,30 +512,36 @@ mod tests {
         // Nowa animacja nie bierze trybu na żywo za wybór użytkownika.
         let mut lights = live(&board, "vial owed");
         lights.send(&frame()).unwrap();
-        assert_eq!(turn()["vial owed"], OWN);
+        assert_eq!(turn("vial owed")["vial owed"], OWN);
         drop(lights);
         assert_eq!(board.0.borrow().light, OWN);
         // Samo otwarcie i oddanie też wystarcza.
-        turn().insert("vial owed".into(), OWN);
+        turn("vial owed").insert("vial owed".into(), OWN);
         board.0.borrow_mut().light.effect = vial_rgb::DIRECT;
         live(&board, "vial owed").release().unwrap();
         assert_eq!(board.0.borrow().light, OWN);
-        assert!(!turn().contains_key("vial owed"));
+        assert!(!turn("vial owed").contains_key("vial owed"));
     }
 
     #[test]
     fn a_reconnected_keyboard_shows_its_newer_effect_and_enters_live_mode_again() {
         let mut board = board(Firmware::Vial);
         let newer = Light { effect: 9, ..OWN };
-        turn().insert("vial replug".into(), OWN);
+        turn("vial replug").insert("vial replug".into(), OWN);
         board.0.borrow_mut().light = newer;
         let mut lights = live(&board, "vial replug");
         lights.send(&frame()).unwrap();
         assert_eq!(board.0.borrow().light.effect, vial_rgb::DIRECT);
-        assert_eq!(turn()["vial replug"], newer);
+        assert_eq!(turn("vial replug")["vial replug"], newer);
         let stale = |board: &mut Shared| {
-            forget_stale(&mut turn(), "vial replug", Firmware::Vial, board).unwrap();
-            !turn().contains_key("vial replug")
+            forget_stale(
+                &mut turn("vial replug"),
+                "vial replug",
+                Firmware::Vial,
+                board,
+            )
+            .unwrap();
+            !turn("vial replug").contains_key("vial replug")
         };
         assert!(!stale(&mut board));
         board.0.borrow_mut().light = newer;
@@ -512,7 +568,7 @@ mod tests {
         let mut lights = live(&board, "vial panel");
         lights.send(&frame()).unwrap();
         sent(&board);
-        let mut own = turn()["vial panel"];
+        let mut own = turn("vial panel")["vial panel"];
         let mut port = board.clone();
         let before = read(Firmware::Vial, &mut port, Some(own)).unwrap();
         assert_eq!(before.number(Setting::Effect), Some(6));
@@ -568,5 +624,72 @@ mod tests {
             [0x07, 3, 1, 100, 0],
         ];
         assert_eq!(packets, expected);
+    }
+
+    #[test]
+    fn via_sends_only_the_part_that_changed_and_never_flashes_before_black() {
+        let board = board(Firmware::Via);
+        let mut lights = live(&board, "via parts");
+        let mut show = |colour| {
+            let frame = Frame {
+                keys: Vec::new(),
+                zones: vec![colour],
+            };
+            lights.send(&frame).unwrap();
+            let packets = sent(&board);
+            let parts = packets.iter().map(|p| [p[2], p[3], p[4]]);
+            parts.collect::<Vec<_>>()
+        };
+        let (brightness, colour) = (Field::Brightness as u8, Field::Colour as u8);
+        show(Rgb(255, 0, 0));
+        assert_eq!(show(Rgb(0, 255, 0)), [[colour, 85, 255]]);
+        assert_eq!(show(Rgb(0, 128, 0)), [[brightness, 128, 0]]);
+        assert_eq!(show(Rgb(0, 0, 0)), [[brightness, 0, 0]]);
+        assert_eq!(show(Rgb(0, 128, 0)), [[brightness, 128, 0]]);
+        assert_eq!(
+            show(Rgb(0, 0, 255)),
+            [[colour, 171, 255], [brightness, 255, 0]]
+        );
+    }
+
+    #[test]
+    fn a_lost_radio_reply_is_repeated_and_only_a_series_means_sleep() {
+        let board = board(Firmware::Via);
+        let frame = Frame {
+            keys: Vec::new(),
+            zones: vec![Rgb(0, 128, 0)],
+        };
+        let mut lights = live(&board, "via radio").over_radio(true);
+        lights.send(&frame).unwrap();
+        assert!(!lights.refresh() && lights.refresh_at().is_none());
+        sent(&board);
+        for _ in 0..2 {
+            // Ten sam kolor niczego nie wysyła, więc zmieniamy go co próbę.
+            lights.shown.clear();
+            board.0.borrow_mut().broken = true;
+            assert_eq!(lights.send(&frame), Ok(()));
+            assert!(lights.refresh() && lights.refresh_at().is_some());
+            board.0.borrow_mut().broken = false;
+            lights.send(&frame).unwrap();
+            // Nie wiadomo, co doszło, więc idą obie części.
+            assert_eq!(sent(&board).len(), 2);
+            assert!(!lights.refresh());
+        }
+        lights.shown.clear();
+        board.0.borrow_mut().broken = true;
+        let results = [0; 3].map(|_| lights.send(&frame));
+        assert_eq!(results, [Ok(()), Ok(()), Err(Error::Asleep)]);
+        // Na kablu brak odpowiedzi to nadal awaria.
+        board.0.borrow_mut().broken = false;
+        let mut cable = live(&board, "via cable");
+        board.0.borrow_mut().broken = true;
+        assert_eq!(cable.send(&frame), Err(Error::Unavailable));
+    }
+
+    #[test]
+    fn a_silent_receiver_does_not_hold_up_another_keyboard() {
+        let _receiver = turn("silent receiver");
+        let other = std::thread::spawn(|| turn("cable").len());
+        assert_eq!(other.join().unwrap(), 0);
     }
 }

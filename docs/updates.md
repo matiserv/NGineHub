@@ -32,7 +32,9 @@ Neither Windows nor the hub performs this attestation check automatically.
 
 Run `cargo test -p ngine-ui update::tests --locked` for offline tests that leave the installer untouched. Before publishing a release, verify the full upgrade on a Windows x64 test machine, from detection of a newer tag through startup of the updated hub. The [GitHub Actions workflow](../.github/workflows/windows.yml) builds packages and publishes releases from new tags.
 
-## Updating or removing v0.5.0 on Windows
+## Updating or removing v0.5.1 on Windows
+
+The desktop installer does not install or remove virtual controller drivers. [Analogue Xbox output](keyboard-controls.md#analogue-xbox-axes-on-windows) requires a separately installed driver. The pressure preview works without one.
 
 Finish any clip exports before updating. If the recorder is still writing a clip or exporting a copy, the [installer](../installer/moments.nsh) waits up to about 30 seconds for the executable in that installation. Choose **Retry** after the export finishes, or cancel and try again later. A silent installation stops if the executable stays busy.
 

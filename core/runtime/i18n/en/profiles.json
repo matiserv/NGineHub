@@ -47,7 +47,7 @@
   "profiles.invalid_app": "Choose an EXE. Each app can have one profile.",
   "profiles.invalid_step": "Check macros. Add steps and release all held keys.",
   "profiles.invalid_key": "Check button assignments and macro references.",
-  "profiles.invalid_layer": "Assign a layer key in the base bindings.",
+  "profiles.invalid_layer": "Assign a layer key on the base layer. Leave toggle keys unassigned on the second layer.",
   "profiles.invalid_block": "Blocking requires replacement mode.",
   "profiles.invalid_left": "Assign the left click to another button in the base bindings.",
   "profiles.limit": "Profile, binding or macro limit reached.",

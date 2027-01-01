@@ -65,6 +65,8 @@ The hub derives positions from names. Integrations can omit button coordinates.
 
 - Use `MouseButton` variants for mouse buttons. `Extra(n)` appears as a number below the picture.
 - Use `LightZone` variants for lighting zones.
+- Return the layout from `Connection::keyboard_shape` when the app does not control the LEDs of a keyboard, so its page still shows the keys. `lights::form::Form` has the positions for common cases. The same set of keys can be arranged in two ways, so choose the form per model and leave `None` if the layout is not confirmed.
+- Return `true` from `Connection::paints_live` when the device takes live colors without storing them, even while it shows another effect. Its page then does not ask for permission to store animation frames.
 - Use `Shape::Keys` for per-key lighting. For other layouts, use `Shape::board` with dimensions in key units. Add `Spot::under(HID_code)` if you know which key covers an LED.
 - Use `Input::Range` for actuation points, DPI stages and EQ bands to display them as graphs.
 
@@ -100,6 +102,9 @@ See [SteelSeries](../integrations/steel/panel/src/art.rs), [Logitech](../integra
 - Color sources in descending priority are game, Shared RGB, local effect and device firmware.
 - `live::Publisher` publishes each frame sent to the hardware so the preview matches the output.
 - Live output must use commands that leave persistent memory untouched. Without such commands, use `lights: None` to show onboard effects. For models that require a persistent write to change color, `Lights.still` limits the panel to static effects.
+- The only exception is the user's own choice. On a device without live colors, the **Lighting** page offers a switch that is off by default and warns about memory wear. After the user agrees, core sends the picture through the device's ordinary lighting settings, at most five times a second. An integration does not implement this. It only has to report its effect and colors as settings. See [stored.rs](../core/runtime/src/lights/stored.rs) and [wear.rs](../core/runtime/src/lights/wear.rs).
+- Core saves the user's own lights to `rgb-wear.json` before the first frame and writes them back when the effect ends, when the user withdraws consent, or at the next start after a crash. The device page keeps showing and editing the user's settings, not the current frame.
+- The switch is not offered when `Lights` already reports live colors, or when a separate engine sends the colors, as with SteelSeries headsets.
 - `shared_rgb: false` restricts a model with LEDs to local effects. Use this when external control disables some of its buttons.
 - `lights::adopt` imports a previous version's look while preserving newer choices.
 

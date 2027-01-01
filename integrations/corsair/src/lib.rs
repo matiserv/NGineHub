@@ -50,6 +50,20 @@ pub const INTEGRATION: Integration = Integration {
     ],
     detect: |scan| {
         link::retain_connected(scan.usb());
+        ngine_core::dpi_shift::register(
+            INTEGRATION.id,
+            present(scan.usb()).filter_map(|(model, usb)| {
+                let range = match model.driver {
+                    Driver::Katar => 200..=10_000,
+                    Driver::NxpMouse(Some(18_000), _) if matches!(usb.pid, 0x1b5c | 0x1b5d) => {
+                        100..=18_000
+                    }
+                    _ => return None,
+                };
+                let source = ngine_core::dpi_shift::Source::live(range, model.connect(usb)?);
+                Some((usb.id.clone(), source))
+            }),
+        );
         present(scan.usb())
             .map(|(model, usb)| {
                 if link::is_lcd(usb.pid) {

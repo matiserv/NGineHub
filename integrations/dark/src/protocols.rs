@@ -10,6 +10,7 @@ pub mod kd3b;
 pub mod kd98;
 pub mod me4;
 mod port;
+pub mod retention;
 pub mod terra;
 pub mod terra_vial;
 pub mod witmod;
@@ -17,17 +18,27 @@ pub mod witmod;
 use std::sync::{Mutex, MutexGuard};
 
 use ngine_core::{
+    adapters::UsbDescription,
     device::{Calibration, Connection, Error, KeyTravel, Setting, Settings},
     hid::Collection,
+    lights::Shape,
     protocols::onboard::{self, macros, pairs},
 };
 pub use port::HidPort;
 use port::Port;
+use retention::Board as _;
 
 /// Pytanie i odpowiedź tworzą parę, także gdy obok panelu trwa animacja.
+static BUS: Mutex<()> = Mutex::new(());
+
 fn turn() -> MutexGuard<'static, ()> {
-    static BUS: Mutex<()> = Mutex::new(());
     BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Odłączona klawiatura traci zgodę na animacje i kończy etap próby.
+pub(crate) fn disconnected(devices: &[UsbDescription]) {
+    witmod::Board::sessions().disconnected(devices);
+    gamma::live::Board::sessions().disconnected(devices);
 }
 
 /// Rozmowa z jedną rodziną klawiatur. Testy podstawiają port w pamięci.
@@ -44,6 +55,14 @@ pub trait Family: Send + Sync + 'static {
     /// To samo, ale z ostatnim odczytem pod ręką.
     fn reshape_from(&self, _stored: &Settings, changed: Setting, draft: Settings) -> Settings {
         self.reshape(changed, draft)
+    }
+    /// Położenie klawiszy, jeśli układ modelu jest potwierdzony.
+    fn keyboard_shape(&self) -> Option<Shape> {
+        None
+    }
+    /// Kolory na żywo działają bez próby, gdy klawiatura pokazuje kolory klawiszy.
+    fn paints_live(&self) -> bool {
+        false
     }
     /// Tylko klawiatury z przełącznikami magnetycznymi.
     fn sensors(&self) -> Option<&'static Sensors> {
@@ -80,18 +99,31 @@ impl KeyTravel for Preview {
     }
 }
 
+// Do not mix travel requests with calibration on the same connection.
+static CALIBRATING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn calibrating(instance: &str) -> bool {
+    CALIBRATING.lock().unwrap().iter().any(|id| id == instance)
+}
+
 struct Calibrating<P: Port + Send> {
+    instance: String,
     port: P,
     sensors: &'static Sensors,
     left: Vec<u16>,
 }
 
 impl<P: Port + Send> Calibrating<P> {
-    fn start(mut port: P, sensors: &'static Sensors) -> Result<Self, Error> {
+    fn start(mut port: P, sensors: &'static Sensors, instance: String) -> Result<Self, Error> {
         let _turn = turn();
+        if calibrating(&instance) {
+            return Err(Error::Unavailable);
+        }
         (sensors.calibrate)(&mut port, true)?;
+        CALIBRATING.lock().unwrap().push(instance.clone());
         let left = (sensors.keys)();
         Ok(Self {
+            instance,
             port,
             sensors,
             left,
@@ -114,6 +146,10 @@ impl<P: Port + Send> Calibration for Calibrating<P> {
 impl<P: Port + Send> Drop for Calibrating<P> {
     fn drop(&mut self) {
         let _turn = turn();
+        CALIBRATING
+            .lock()
+            .unwrap()
+            .retain(|id| id != &self.instance);
         if (self.sensors.calibrate)(&mut self.port, false).is_err() {
             ngine_core::trace::error("dark", "calibration: no answer to the stop command");
         }
@@ -142,6 +178,14 @@ impl<F: Family> Keyboard<F> {
 }
 
 impl<F: Family> Connection for Keyboard<F> {
+    fn keyboard_shape(&self) -> Option<Shape> {
+        self.family.keyboard_shape()
+    }
+
+    fn paints_live(&self) -> bool {
+        self.family.paints_live()
+    }
+
     fn read(&self) -> Result<Settings, Error> {
         self.talk(|port| self.family.read(port))
     }
@@ -185,7 +229,11 @@ impl<F: Family> Connection for Keyboard<F> {
     fn calibrate(&self) -> Result<Box<dyn Calibration>, Error> {
         let sensors = self.family.sensors().ok_or(Error::Unavailable)?;
         let port = HidPort(self.collection.open(&self.instance)?);
-        Ok(Box::new(Calibrating::start(port, sensors)?))
+        Ok(Box::new(Calibrating::start(
+            port,
+            sensors,
+            self.instance.clone(),
+        )?))
     }
 
     fn restore_factory(&self) -> Result<Settings, Error> {

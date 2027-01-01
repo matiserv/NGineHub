@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use lifengine_core::gadget::{Dpi, Gadget, GadgetSettings};
 use lifengine_core::lights;
 use lifengine_core::onboard::Onboard;
 use lifengine_core::{OnboardOrder, Reading, Update};
-use lifengine_device::gadget::{FrameStatus, NoReply, Session, Talk};
+use lifengine_device::gadget::{DpiShift, FrameStatus, NoReply, Session, Talk};
 use lifengine_device::hidpp::{Channel, Line, Port, ports};
 use ngine_core::desk::{SyncClock, SyncFrame};
 use ngine_core::device::Error;
@@ -55,6 +55,7 @@ enum Mode {
 
 enum Order {
     Set(Settings, Vec<Macro>),
+    Shift(String, u64, u16, Weak<()>),
     Onboard(String, u64, OnboardOrder),
     /// Numer pytania, identyfikator USB i adres odpowiedzi.
     Read(u64, String, Sender<Update>),
@@ -99,6 +100,10 @@ impl Gadgets {
 
     pub fn set(&self, settings: Settings, macros: Vec<Macro>) {
         self.send(Order::Set(settings, macros));
+    }
+
+    pub fn shift(&self, instance: String, connection: u64, dpi: u16, owner: Weak<()>) {
+        self.send(Order::Shift(instance, connection, dpi, owner));
     }
 
     pub fn onboard(&self, gadget: String, connection: u64, order: OnboardOrder) {
@@ -149,6 +154,7 @@ struct Active {
     held: u32,
     /// Przycisk trzymający czułość i ta sprzed jego wciśnięcia.
     aim: Option<(u32, u16)>,
+    shift: Option<(Weak<()>, DpiShift)>,
 }
 
 /// Diody jednego urządzenia i podgląd, z którego korzysta panel.
@@ -465,6 +471,12 @@ impl Worker {
                 match orders.try_recv() {
                     Ok(_) if self.mode == Mode::Lights => continue,
                     Ok(Order::Set(settings, macros)) => latest = Some((settings, macros)),
+                    Ok(Order::Shift(instance, connection, dpi, owner)) => {
+                        if let Some((settings, macros)) = latest.take() {
+                            self.change(settings, macros);
+                        }
+                        self.shift(&instance, connection, dpi, owner);
+                    }
                     Ok(Order::Onboard(gadget, connection, order)) => {
                         // Przed zapisem pamięci obowiązuje już ostatnia zmiana trybu.
                         if let Some((settings, macros)) = latest.take() {
@@ -517,12 +529,18 @@ impl Worker {
                 }
                 measured = Instant::now();
             }
+            let mut shifting = false;
+            for active in self.active() {
+                active.finish_released_shift();
+                shifting |= active.shift.is_some();
+            }
             let listening = self.mode == Mode::Full && self.listen();
             self.draw();
             self.tell();
             if !listening {
                 let now = Instant::now();
                 let until = [
+                    shifting.then_some(now + LISTEN),
                     looked.map(|at| at + LOOK),
                     (self.mode == Mode::Full).then(|| measured + BATTERY),
                     Some(self.painter.checks.next(now)),
@@ -537,6 +555,7 @@ impl Worker {
             }
         }
         for active in self.active() {
+            active.finish_shift();
             let _ = active.session.release();
         }
     }
@@ -599,6 +618,30 @@ impl Worker {
         }
     }
 
+    fn shift(&mut self, instance: &str, connection: u64, dpi: u16, owner: Weak<()>) {
+        let mut candidates = self
+            .active()
+            .filter(|a| a.session.gadget.instance == instance);
+        let Some(active) = candidates.next() else {
+            return;
+        };
+        if candidates.next().is_some() || active.session.gadget.connection != connection {
+            return;
+        }
+        active.finish_released_shift();
+        if active.aim.is_some() || active.shift.is_some() || !active.wanted.managed {
+            return;
+        }
+        match active
+            .session
+            .begin_shift(dpi, || owner.strong_count() != 0)
+        {
+            Ok(Some(shift)) => active.shift = Some((owner, shift)),
+            Ok(None) => {}
+            Err(error) => active.session.complain("DPI Shift", &error),
+        }
+    }
+
     /// Zmienia pamięć urządzenia, a potem wraca do ustawień z programu.
     fn onboard(&mut self, gadget: &str, connection: u64, order: OnboardOrder) {
         let (settings, macros) = (&self.settings, &self.macros);
@@ -620,6 +663,7 @@ impl Worker {
                 .note("memory order dropped, the device reconnected or sleeps");
             return;
         }
+        active.finish_shift();
         let result = active.onboard(order);
         active.apply(settings, macros);
         if let Err(error) = result {
@@ -637,6 +681,8 @@ impl Worker {
         if matching.next().is_some() || !active.session.alive() {
             return None;
         }
+        // A temporary resolution must never be shown as the saved one.
+        active.finish_shift();
         active.session.refresh();
         active.session.refresh_memory().ok()?;
         active.note_copies();
@@ -753,6 +799,7 @@ impl Worker {
             let Ok(packets) = open.channel.events(wait) else {
                 // Nie zapętlaj odczytów po wypięciu urządzenia z USB.
                 for active in &mut open.active {
+                    active.finish_shift();
                     let _ = active.session.release();
                 }
                 open.active.clear();
@@ -796,15 +843,36 @@ impl Active {
             profile: Profile::default(),
             held: 0,
             aim: None,
+            shift: None,
+        }
+    }
+
+    fn finish_released_shift(&mut self) {
+        if self
+            .shift
+            .as_ref()
+            .is_some_and(|(owner, _)| owner.strong_count() == 0)
+        {
+            self.finish_shift();
+        }
+    }
+
+    fn finish_shift(&mut self) {
+        if let Some((_, shift)) = self.shift.take()
+            && let Err(error) = self.session.end_shift(shift)
+        {
+            self.session.complain("DPI Shift restore", &error);
         }
     }
 
     fn apply(&mut self, settings: &Settings, macros: &[Macro]) {
+        self.finish_shift();
         self.wanted = settings
             .get(&self.session.gadget.id)
             .cloned()
             .unwrap_or_default();
         self.session.apply(&self.wanted);
+        self.session.gadget.dpi_shift = self.wanted.managed && self.session.supports_dpi_shift();
         self.choose(self.session.gadget.bank, macros);
         if !self.session.diverts() {
             // Puszczenia tych przycisków już nie zobaczymy.
@@ -884,6 +952,7 @@ impl Active {
     }
 
     fn change_dpi(&mut self, dpi: u16) {
+        self.finish_shift();
         if self.session.talk().wireless() && !self.session.alive() {
             return;
         }

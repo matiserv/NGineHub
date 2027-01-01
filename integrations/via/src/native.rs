@@ -1,6 +1,7 @@
 //! Keyboards with a dedicated configuration collection. Never interpret a
 //! vendor-specific FF60 interface as VIA after a failed identity check.
 mod atk;
+pub(crate) use atk::axes::source as mad_axes;
 mod f99;
 mod glw;
 mod hero;

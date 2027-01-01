@@ -4,6 +4,7 @@ use super::{
     OpenLights, Order, Rival, Status,
     lamp::{Lamp, Painter, Retry},
 };
+use crate::wear::Memory;
 use ngine_core::{
     device::Error,
     hid::lent,
@@ -26,9 +27,17 @@ pub(super) struct Port {
     pub instance: String,
     /// Poprzedni wątek tej sztuki musi najpierw oddać światła.
     pub turn: Arc<Mutex<()>>,
+    /// Kolory trafiają do trwałej pamięci, na co zgodził się użytkownik.
+    pub stored: Option<Memory>,
 }
 
 impl Port {
+    /// Czy w pamięci urządzenia mogły zostać nasze kolory.
+    fn owes(&self) -> bool {
+        let is_owed = self.stored.as_ref().map(|memory| memory.is_owed);
+        is_owed.is_some_and(|is_owed| is_owed(self.part, &self.instance))
+    }
+
     pub fn key(part: Element, instance: &str) -> String {
         lights::key(part, instance)
     }
@@ -49,7 +58,15 @@ impl Port {
         if self.held().is_some() {
             return Err(Error::Unavailable);
         }
-        let lights = (self.open)(&self.instance).ok_or(Error::Unavailable)?;
+        let lights = match &self.stored {
+            None => (self.open)(&self.instance),
+            // Światła oddaje ten sam sposób, który je zabrał.
+            Some(memory) if self.owes() => (memory.open)(self.part, &self.instance),
+            Some(memory) => (self.open)(&self.instance)
+                .map(crate::wear::gentle)
+                .or_else(|| (memory.open)(self.part, &self.instance)),
+        };
+        let lights = lights.ok_or(Error::Unavailable)?;
         // Za jednym odbiornikiem bywa mysz i klawiatura pod tym samym numerem.
         if lights.element != self.part {
             return Err(Error::OtherModel);
@@ -81,7 +98,11 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
     let mut geometry = lights::argb::revision(&id);
     let mut retry = Retry::default();
     let mut lamp: Option<Lamp> = None;
-    let mut debt = Debt::default();
+    // Poprzednie uruchomienie mogło się skończyć przed oddaniem świateł.
+    let mut debt = Debt {
+        owed: port.owes(),
+        since: None,
+    };
     while let Some(state) = handle.upgrade() {
         let job = state.lock().unwrap().clone();
         drop(state);
@@ -171,6 +192,34 @@ pub(super) fn run(port: &Port, handle: &Weak<Order>, alarm: &Alarm, mut painter:
     }
 }
 
+/// Po cofnięciu zgody nic już nie rysujemy, tylko przywracamy światła, które
+/// urządzenie miało przed pierwszą klatką.
+pub(super) fn give_back(port: &Port, handle: &Weak<Order>, alarm: &Alarm) {
+    let _turn = port
+        .turn
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let start = Instant::now();
+    let mut retry = Retry::default();
+    while handle.strong_count() > 0 && start.elapsed() < Debt::LIMIT && port.owes() {
+        let now = Instant::now();
+        if retry.due(now) && port.held().is_none() && !lent::is_leaving(&port.instance) {
+            match port.lamp() {
+                Ok(lamp) => {
+                    let mut lamp = lamp.owing(true);
+                    lamp.release();
+                    if !lamp.is_owed() {
+                        return;
+                    }
+                    retry.failed(now, Error::NotConfirmed);
+                }
+                Err(error) => retry.failed(now, error),
+            }
+        }
+        alarm.wait(retry.until(now + Duration::from_secs(5)));
+    }
+}
+
 /// Światła, których nie udało się oddać.
 #[derive(Default)]
 struct Debt {
@@ -232,6 +281,7 @@ mod tests {
             part,
             instance: instance.into(),
             turn: Arc::default(),
+            stored: None,
         }
     }
 
@@ -347,6 +397,57 @@ mod tests {
         drop(state);
         worker.join().unwrap();
         assert_eq!(calls()[1..], [Call::Released]);
+    }
+
+    /// Urządzenie, w którym po poprzednim uruchomieniu zostały nasze kolory.
+    static LEFT: LazyLock<Fake> = LazyLock::new(Fake::default);
+
+    fn is_released() -> bool {
+        LEFT.calls.lock().unwrap().contains(&Call::Released)
+    }
+
+    const MEMORY: Memory = Memory {
+        open: |element, id| {
+            assert_eq!(id, "left");
+            Some(DirectLights {
+                element,
+                shape: Shape::line(element, 1),
+                output: Box::new(LEFT.clone()),
+            })
+        },
+        is_owed: |_, id| id == "left" && !is_released(),
+    };
+
+    #[test]
+    fn refused_consent_returns_the_lights_without_a_single_frame() {
+        let (alarm, state) = job();
+        let handle = Arc::downgrade(&state);
+        let port = Port {
+            stored: Some(MEMORY),
+            // Sterownik marki nie zna świateł sprzed naszych kolorów.
+            ..port(Element::Mouse, "left", |_| panic!("opened"))
+        };
+        *LEFT.broken.lock().unwrap() = Some(Error::Unavailable);
+        let worker = thread::spawn(move || give_back(&port, &handle, &alarm));
+        thread::sleep(Duration::from_millis(100));
+        assert!(!is_released() && !worker.is_finished());
+        *LEFT.broken.lock().unwrap() = None;
+        // Ponowna próba, mimo że uchwyt wciąż żyje.
+        worker.join().unwrap();
+        assert_eq!(*LEFT.calls.lock().unwrap(), [Call::Released]);
+        drop(state);
+    }
+
+    #[test]
+    fn a_consented_device_prefers_the_driver_of_its_brand() {
+        let port = Port {
+            stored: Some(Memory {
+                open: |_, _| panic!("memory opened"),
+                is_owed: |_, _| false,
+            }),
+            ..port(Element::Mouse, "one", open)
+        };
+        assert!(port.lamp().is_ok());
     }
 
     #[test]

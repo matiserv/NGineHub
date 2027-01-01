@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 pub mod moments;
 pub mod startup;
+#[cfg(windows)]
+pub mod xbox;
 
 #[cfg(windows)]
 pub mod lightsync;

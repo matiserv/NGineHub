@@ -61,6 +61,7 @@ pub enum Event {
         Option<steelngine_core::family::HeadsetState>,
     ),
     Panel(Command),
+    DpiShift(String, u16, std::sync::Weak<()>),
     /// Pytanie o ustawienia urządzenia i kolejka tego, kto je zadał.
     Ask(Request, SyncSender<Update>),
     LightsSleep(u16, u16, SyncSender<Update>),
@@ -377,6 +378,7 @@ pub fn run(server: Server, inbox: Receiver<Event>, events: Sender<Event>, tray: 
     };
     let mut app = App::new(events, tray);
     if !crate::audio() && !steelngine_core::ipc::is_apart() {
+        keyboard::listen(app.keyboard.clone());
         let games = Arc::downgrade(&app.games);
         let notify = app.events.clone();
         ngine_core::moments::feed::serve(move |target| {
@@ -428,8 +430,16 @@ fn listen(server: Server, events: Sender<Event>) {
             let events = events.clone();
             thread::spawn(move || {
                 let mut dial = false;
+                let mut shift = None;
                 while let Ok(Some(command)) = rx.recv::<Command>() {
                     let event = match command {
+                        Command::DpiShift { instance, dpi }
+                            if !crate::audio() && shift.is_none() =>
+                        {
+                            let owner = shift.insert(Arc::new(()));
+                            Event::DpiShift(instance, dpi, Arc::downgrade(owner))
+                        }
+                        Command::DpiShift { .. } => continue,
                         Command::MonitorDial if !crate::audio() && !dial => {
                             dial = true;
                             Event::DialClient(true)
@@ -833,6 +843,13 @@ impl App {
             }
             Event::Panel(command) => self.command(command),
             Event::Ask(request, panel) => self.ask(request, panel),
+            Event::DpiShift(instance, dpi, owner) => {
+                if let Some(mouse) = self.state.mice.iter().find(|m| m.instance == instance) {
+                    let _ = self
+                        .mouse
+                        .send(mouse::Command::Shift(mouse.session, dpi, owner));
+                }
+            }
             Event::LightsSleep(before, minutes, panel) => {
                 let result = if crate::audio() {
                     Err(Error::Unavailable)
@@ -1155,7 +1172,10 @@ impl App {
                 self.apply();
             }
             // Takie pytania oddziela już wątek połączenia.
-            Command::Device(_) | Command::MonitorDial | Command::LightsSleep { .. } => {}
+            Command::Device(_)
+            | Command::MonitorDial
+            | Command::LightsSleep { .. }
+            | Command::DpiShift { .. } => {}
             Command::ImportSonar => {
                 if sonar::import(&sonar::database(), &mut self.config).is_ok() {
                     self.config_changed_here();

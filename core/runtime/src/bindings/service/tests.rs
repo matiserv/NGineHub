@@ -447,3 +447,148 @@ fn interrupted_output_undoes_only_keys_already_sent_in_reverse_order() {
         assert!(sent.release(|_, _| panic!()));
     }
 }
+
+#[test]
+fn latched_layer_ignores_repeat_and_resets_on_game_exit_device_loss_and_switch() {
+    let mut d = deck(vec![
+        bind(4, Action::ToggleLayer),
+        bind(5, key(65)),
+        Binding {
+            shifted: true,
+            ..bind(5, key(66))
+        },
+        bind(6, Action::NextProfile),
+    ]);
+    d.profiles.push(Profile {
+        name: "Two".into(),
+        ..Default::default()
+    });
+    let (r, rx) = router(vec![d.clone(), d], 32);
+    let tap = |i, k| {
+        assert!(r.dispatch(i, k, true, TARGET));
+        assert!(r.dispatch(i, k, true, TARGET));
+        assert!(r.dispatch(i, k, false, TARGET));
+    };
+    let latched = |i: usize| r.state.lock().unwrap().slots[i].latched;
+    tap(0, 4);
+    tap(0, 5);
+    tap(1, 5);
+    assert_eq!(
+        drain(&r, &rx, &mut Player::default()),
+        [(66, true), (66, false), (65, true), (65, false)]
+    );
+    tap(0, 4);
+    assert!(!latched(0));
+    tap(0, 4);
+    tap(1, 4);
+    r.raw("mouse-0", windows::Event::Removed);
+    assert!(!latched(0) && latched(1));
+    tap(1, 6);
+    assert!(!latched(1));
+    tap(0, 4);
+    r.focus(None, "", &rx);
+    assert!(!latched(0));
+}
+
+#[test]
+fn gesture_uses_its_own_mouse_and_releases_a_single_chord_or_cancels() {
+    let mut g = crate::bindings::Gesture::default();
+    g.outputs[1] = Some(Chord {
+        key: 0x41,
+        ctrl: true,
+        ..Default::default()
+    });
+    let d = deck(vec![bind(5, Action::Gesture(g))]);
+    let (r, rx) = router(vec![d.clone(), d], 32);
+    let mut player = Player::default();
+    assert!(r.dispatch(0, 5, true, TARGET));
+    r.raw("mouse-1", windows::Event::Motion(-800, 0));
+    for _ in 0..130 {
+        r.raw("mouse-0", windows::Event::Motion(1, 0));
+    }
+    assert!(rx.try_recv().is_err());
+    assert!(r.dispatch(0, 5, false, TARGET));
+    assert_eq!(
+        drain(&r, &rx, &mut player),
+        [(0xa2, true), (0x41, true), (0x41, false), (0xa2, false)]
+    );
+    assert!(r.dispatch(0, 5, true, TARGET));
+    r.raw("mouse-0", windows::Event::Motion(300, 0));
+    r.raw("mouse-0", windows::Event::Motion(-260, 0));
+    assert!(r.dispatch(0, 5, false, TARGET));
+    assert!(drain(&r, &rx, &mut player).is_empty());
+    assert!(r.dispatch(0, 5, true, TARGET));
+    r.raw("mouse-0", windows::Event::Motion(300, 0));
+    r.focus(Some((20, 12)), "other.exe", &rx);
+    r.dispatch(0, 5, false, Some((20, 12)));
+    assert!(drain(&r, &rx, &mut player).is_empty());
+}
+
+#[test]
+fn dpi_tokens_release_on_key_up_game_exit_profile_change_pause_and_removal() {
+    use std::cell::Cell;
+    struct Hold<'a>(&'a Cell<u32>);
+    impl Drop for Hold<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+    let released = Cell::new(0);
+    let mut d = deck(vec![
+        bind(5, Action::DpiShift(400)),
+        bind(6, Action::NextProfile),
+    ]);
+    d.profiles.push(Profile {
+        name: "Next".into(),
+        ..Default::default()
+    });
+    let (r, rx) = router(vec![d.clone(), d], 32);
+    let mut held = Vec::new();
+    let mut process = || {
+        for event in rx.try_iter() {
+            worker::shift(&mut held, &r, event, |dev, dpi| {
+                assert!(matches!(dev.instance.as_str(), "mouse-0" | "mouse-1"));
+                assert_eq!(dpi, 400);
+                Some(Hold(&released))
+            });
+        }
+    };
+    assert!(r.dispatch(0, 5, true, TARGET));
+    assert!(r.dispatch(1, 5, true, TARGET));
+    process();
+    assert!(r.dispatch(0, 5, false, TARGET));
+    process();
+    assert_eq!(released.get(), 1);
+    r.raw("mouse-1", windows::Event::Removed);
+    process();
+    assert_eq!(released.get(), 2);
+    assert!(r.dispatch(0, 5, true, TARGET));
+    process();
+    assert!(r.dispatch(0, 6, true, TARGET));
+    process();
+    assert_eq!(released.get(), 3);
+    assert!(r.dispatch(1, 5, true, TARGET));
+    process();
+    r.enqueue(Event::FocusChanged);
+    process();
+    assert_eq!(released.get(), 4);
+    r.focus(TARGET, "", &rx);
+    r.dispatch(1, 5, false, TARGET);
+    assert!(r.dispatch(1, 5, true, TARGET));
+    process();
+    r.pause();
+    process();
+    assert_eq!(released.get(), 5);
+}
+
+#[test]
+fn already_released_dpi_press_never_starts_a_delayed_write() {
+    let (r, rx) = router(vec![deck(vec![bind(5, Action::DpiShift(400))])], 4);
+    assert!(r.dispatch(0, 5, true, TARGET));
+    assert!(r.dispatch(0, 5, false, TARGET));
+    let mut held: Vec<(Source, ())> = vec![];
+    for event in rx.try_iter() {
+        worker::shift(&mut held, &r, event, |_, _| panic!("stale press"));
+    }
+    assert!(held.is_empty());
+}

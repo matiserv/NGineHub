@@ -58,6 +58,8 @@ pub(super) struct Light {
     pub key: String,
     pub element: Element,
     pub lights: Option<Lights>,
+    /// Położenie klawiszy, gdy program nie steruje ich diodami.
+    keyboard: Option<Shape>,
     pub look: Look,
     pub source: Source,
     pub frame: Frame,
@@ -151,6 +153,7 @@ impl Light {
             key,
             element: device.kind.art(),
             lights: None,
+            keyboard: None,
             source: Source::Alone,
             frame: Frame::default(),
             next_frame: Frame::default(),
@@ -183,8 +186,26 @@ impl Light {
             repaint: true,
             checked: now,
         };
-        light.set_lights(device.lights.clone());
+        light.set_device(device);
         light
+    }
+
+    pub fn set_device(&mut self, device: &Device) {
+        let connection = device.connection.as_ref();
+        let keyboard = connection.and_then(|connection| connection.keyboard_shape());
+        if self.keyboard != keyboard {
+            self.keyboard = keyboard;
+            self.place_keys();
+        }
+        self.set_lights(device.lights.clone());
+    }
+
+    /// Mapa diod ma pierwszeństwo, bo opisuje konkretny egzemplarz.
+    fn place_keys(&mut self) {
+        if self.element == Element::Keyboard {
+            let lights = self.lights.as_ref().map(|lights| &lights.shape);
+            self.board_keys = crate::stage::board_layout(lights.or(self.keyboard.as_ref()));
+        }
     }
 
     /// Układ fizyczny zmienia się przy wykryciu sprzętu, nie co klatkę.
@@ -194,9 +215,9 @@ impl Light {
         }
         self.lights = lights;
         self.repaint = true;
+        self.place_keys();
         if self.element == Element::Keyboard {
             let shape = self.lights.as_ref().map(|lights| &lights.shape);
-            self.board_keys = crate::stage::board_layout(shape);
             self.key_colors.resize(256, None);
             self.key_zones.clear();
             if let Some(shape) = shape.filter(|shape| !shape.spots().is_empty()) {
@@ -897,6 +918,56 @@ mod tests {
         assert_eq!(light.on_key(a), Some(light.frame.zones[1]));
         assert_eq!(light.on_key(b), Some(light.frame.zones[0]));
         assert_eq!(light.on_key(&KEYS[2]), None);
+    }
+
+    #[test]
+    fn a_keyboard_without_our_lights_still_shows_its_own_keys() {
+        use ngine_core::{
+            device::{Connection, Error, Settings},
+            lights::{Board, form::Form},
+        };
+        struct Onboard(Option<Shape>);
+        impl Connection for Onboard {
+            fn keyboard_shape(&self) -> Option<Shape> {
+                self.0.clone()
+            }
+            fn read(&self) -> Result<Settings, Error> {
+                unreachable!()
+            }
+            fn write(&self, _: &Settings, _: &Settings) -> Result<Settings, Error> {
+                unreachable!()
+            }
+        }
+        let device = |shape, lights: Option<Shape>| Device {
+            kind: crate::DeviceKind::Keyboard,
+            name: "Test".into(),
+            instance: "preview-test-onboard".into(),
+            connection: Some(std::sync::Arc::new(Onboard(shape))),
+            note: String::new(),
+            lights: lights.map(Into::into),
+        };
+        let keys = |light: &Light| -> Vec<u8> {
+            light
+                .board_keys
+                .iter()
+                .map(|placed| placed.key.hid)
+                .collect()
+        };
+        // ISO: Enter i dodatkowy klawisz obok niego mają tę samą lewą krawędź.
+        let own = Form::Tenkeyless.shape([0x29, 0x3a, 0x46, 0x28, 0x32, 0x65]);
+        let mut light = Light::new(&device(Some(own.clone()), None));
+        assert_eq!(keys(&light), [0x29, 0x3a, 0x46, 0x32, 0x28, 0x65]);
+        assert!(light.lights.is_none());
+        assert_eq!(light.on_key(light.board_keys[0].key), None);
+        assert!(light.loose_zones().is_empty());
+        // Mapa diod zastępuje opis obudowy, a po utracie sterowania on wraca.
+        let led = Shape::board(Board::FULL, [Spot::new(0.1, 0.1).under(4)]);
+        light.set_device(&device(Some(own.clone()), Some(led)));
+        assert_eq!(keys(&light), [4]);
+        light.set_device(&device(Some(own), None));
+        assert_eq!(keys(&light).len(), 6);
+        light.set_device(&device(None, None));
+        assert!(light.board_keys.is_empty());
     }
 
     #[test]

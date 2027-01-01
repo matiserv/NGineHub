@@ -140,6 +140,35 @@ pub(super) struct RazerDevice {
 }
 
 impl RazerDevice {
+    pub(super) fn dpi_shift(self) -> Option<ngine_core::dpi_shift::Source> {
+        let range = protocol::Shift::range(self.model)?;
+        Some(ngine_core::dpi_shift::Source::new(
+            range,
+            move |dpi, held| {
+                let (mut link, shift) = {
+                    let _turn = bus(&self.instance)?;
+                    let mut link = Link {
+                        handle: self.open()?,
+                        wait: Duration::from_millis(self.model.wait_ms),
+                    };
+                    let Some(shift) =
+                        protocol::Shift::press(&mut link, self.model, dpi, || held.down())?
+                    else {
+                        return Ok(());
+                    };
+                    (link, shift)
+                };
+                // Release the bus during the hold. A panel edit on the same
+                // device must be allowed to supersede the temporary setting.
+                if held.wait() {
+                    let _turn = bus(&self.instance)?;
+                    shift.release(&mut link)?;
+                }
+                Ok(())
+            },
+        ))
+    }
+
     /// `None` oznacza model bez udokumentowanych ustawień.
     pub fn new(pid: u16, instance: String) -> Option<Self> {
         let model = Model::from_pid(pid)?;

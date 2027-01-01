@@ -8,12 +8,10 @@ pub(crate) fn key_label(key: u16) -> String {
         ..Default::default()
     })
 }
-#[cfg(windows)]
-pub(crate) fn chord_label(chord: ngine_core::bindings::Chord) -> String {
-    editor::chord_label(chord)
-}
 pub(crate) use editor::recorder::{register_focus, virtual_key};
 pub(crate) use editor::recording;
+#[cfg(windows)]
+pub(crate) use editor::{action_name, direction_names};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Library {
@@ -100,6 +98,36 @@ impl Runtime {
     }
 }
 impl gpui::Global for Runtime {}
+
+/// Check the current capabilities for every profile that can become active,
+/// including imported profiles and automatic per-game selections.
+pub(crate) fn output_error(deck: &Deck, device: &Device) -> Option<&'static str> {
+    if device.mouse {
+        let mut shifts = deck
+            .profiles
+            .iter()
+            .flat_map(|p| &p.bindings)
+            .filter_map(|b| {
+                if let ngine_core::bindings::Action::DpiShift(dpi) = b.action {
+                    Some(dpi)
+                } else {
+                    None
+                }
+            })
+            .peekable();
+        if shifts.peek().is_some()
+            && ngine_core::dpi_shift::options(device)
+                .is_none_or(|range| shifts.any(|dpi| !range.contains(&dpi)))
+        {
+            return Some(t!("binding_editor.dpi_missing"));
+        }
+    } else if deck.profiles.iter().filter_map(|p| p.axes).any(|mapping| {
+        ngine_core::analog::source(device).is_none_or(|s| !mapping.supported(s.keys()))
+    }) {
+        return Some(t!("analog.missing"));
+    }
+    None
+}
 
 fn configured(cx: &App) -> Vec<(Device, Deck)> {
     cx.global::<Inventory>()
@@ -229,6 +257,23 @@ pub(crate) fn draft(device: &Device, cx: &mut App) -> AnyView {
     drafts.push_front((device.clone(), view.clone()));
     drafts.truncate(32);
     view
+}
+
+/// Standalone profile demos need the same scroll container that normally
+/// surrounds the editor on a device page. Embedded demos already have it.
+pub fn preview_page(
+    entry: &'static Integration,
+    kind: DeviceKind,
+    cx: &mut App,
+) -> crate::panel::PanelView {
+    struct Page(AnyView);
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            device_page("bindings-example", column().p_4().child(self.0.clone()))
+        }
+    }
+    let panel = preview(entry, kind, cx);
+    crate::panel::PanelView::from_view(cx.new(|_| Page(panel.0)).into())
 }
 
 /// A synthetic source for the isolated preview binary. Empty identity keeps

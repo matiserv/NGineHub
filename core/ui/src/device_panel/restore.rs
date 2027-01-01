@@ -168,6 +168,10 @@ pub(super) fn save(
     after: &Settings,
     attempt: Option<&Unfinished>,
 ) -> Result<Settings, Error> {
+    if let Some(review) = ngine_core::device::switches::Review::changed(before, after) {
+        let current = connection.read()?;
+        ngine_core::device::switches::validate(before, after, &current, &review)?;
+    }
     if before.unsaved || !after.changed_from(before).is_empty() {
         start(history, before, attempt)?;
     }
@@ -416,7 +420,7 @@ pub(crate) fn ago(at: u64) -> String {
 mod tests {
     use super::*;
     use ngine_core::{
-        device::{Identity, Input, Origin, Profiles, Storage, Unit},
+        device::{Identity, Input, Origin, Profiles, Storage, Unit, Value},
         trace,
     };
     use std::sync::Mutex;
@@ -486,6 +490,37 @@ mod tests {
         let found = earlier(&history.points(), &mouse.read().unwrap(), mouse);
         let pair = |point: Earlier| (point.wanted, point.skipped);
         found.into_iter().map(pair).collect()
+    }
+
+    #[test]
+    fn switch_write_rechecks_the_bank_and_device_before_history_or_io() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = history(&dir);
+        let point = Setting::Magnetic(4, ngine_core::device::Magnetic::Actuation);
+        let mut saved = Settings::new(Storage::Device, Origin::Device)
+            .with(point, Input::range(150, 10..=400, 5, Unit::Travel));
+        saved.identity = Identity::Own("board A".into());
+        saved.physical_profile = Some(1);
+        let mut draft = saved.clone();
+        assert!(draft.set(point, Value::Number(120)));
+        for bank in [false, true] {
+            let mut other = saved.clone();
+            if bank {
+                other.physical_profile = Some(2);
+            } else {
+                other.identity = Identity::Own("board B".into());
+            }
+            let device = Fake::new(other, usize::MAX);
+            assert_eq!(
+                save(&device, Some(&history), &saved, &draft, None),
+                Err(Error::ChangedMeanwhile)
+            );
+            assert!(device.sent().is_empty());
+            assert!(history.points().is_empty());
+        }
+        let device = Fake::new(saved.clone(), usize::MAX);
+        save(&device, Some(&history), &saved, &draft, None).unwrap();
+        assert_eq!(device.sent(), [point]);
     }
 
     #[test]

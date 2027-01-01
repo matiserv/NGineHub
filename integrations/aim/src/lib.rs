@@ -35,10 +35,18 @@ pub const INTEGRATION: Integration = Integration {
     description: || t!("aim.summary"),
     devices: &[DeviceKind::Mouse, DeviceKind::Headset, DeviceKind::Keyboard],
     detect: |scan| {
-        recognise(scan.usb_descriptions())
-            .iter()
-            .map(Recognised::detected)
-            .collect()
+        let found = recognise(scan.usb_descriptions());
+        ngine_core::dpi_shift::register(
+            INTEGRATION.id,
+            found.iter().filter_map(|m| {
+                if !matches!(m.model.protocol, Protocol::R36) {
+                    return None;
+                }
+                let source = ngine_core::dpi_shift::Source::live(132..=11264, m.connect()?);
+                Some((m.device.usb.id.clone(), source))
+            }),
+        );
+        found.iter().map(Recognised::detected).collect()
     },
     controls: Some(|_| connected()),
     mount: |tab, _, cx| device_panel::mount(&INTEGRATION, connected, tab, cx),

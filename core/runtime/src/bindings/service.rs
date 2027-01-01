@@ -3,13 +3,14 @@
 //! odtwarzania, odczytów dysku ani operacji na uchwytach procesu.
 use super::Status;
 use super::playback::{Player, Source};
-use super::{Action, Deck, Device, PAUSE_KEY, mouse_key, store, windows};
+use super::{Action, Chord, Deck, Device, PAUSE_KEY, mouse_key, store, windows};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
+mod axes;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -18,12 +19,22 @@ mod worker;
 enum Event {
     Reset(usize),
     Input(Source, usize, Action, bool),
+    Tap(Source, Chord),
     FocusChanged,
     End,
 }
 
+struct Stroke {
+    key: u16,
+    x: i32,
+    y: i32,
+    _motion: windows::Motion,
+}
+
 struct Slot {
     selected: usize,
+    latched: bool,
+    stroke: Option<Stroke>,
     /// Zapamiętujemy akcję tylko do puszczenia skonfigurowanego przycisku.
     /// Zwolnienie warstwy nie zmienia klawisza, który trzeba puścić.
     pressed: [Option<Action>; 258],
@@ -33,6 +44,8 @@ impl Slot {
     fn new(selected: usize) -> Self {
         Self {
             selected,
+            latched: false,
+            stroke: None,
             pressed: [None; 258],
         }
     }
@@ -42,7 +55,7 @@ impl Slot {
             return self.pressed[key as usize].take();
         }
         let profile = &deck.profiles[self.selected];
-        let shifted = self.pressed.contains(&Some(Action::Layer));
+        let shifted = self.latched || self.pressed.contains(&Some(Action::Layer));
         let find = |layer| {
             profile
                 .bindings
@@ -51,6 +64,9 @@ impl Slot {
                 .map(|b| b.action)
         };
         let action = find(shifted).or_else(|| find(false))?;
+        if action == Action::ToggleLayer {
+            self.latched = !self.latched;
+        }
         self.pressed[key as usize] = Some(action);
         Some(action)
     }
@@ -62,6 +78,8 @@ impl Slot {
     }
 
     fn silence_held(&mut self) {
+        self.latched = false;
+        self.stroke = None;
         // Akcje zostały zwolnione przez Reset. Do fizycznego puszczenia
         // pomijamy powtórki, również przy zmianie profilu przyciskiem.
         for value in self.pressed.iter_mut().flatten() {
@@ -140,7 +158,13 @@ impl Router {
     fn needs_raw(&self, mouse: bool) -> bool {
         self.targets.iter().enumerate().any(|(i, (device, deck))| {
             if mouse == device.mouse {
-                return !deck.replace;
+                return !deck.replace
+                    || (mouse
+                        && deck.profiles.iter().any(|p| {
+                            p.bindings
+                                .iter()
+                                .any(|b| matches!(b.action, Action::Gesture(_)))
+                        }));
             }
             !mouse
                 && self.configured[i]
@@ -186,6 +210,39 @@ impl Router {
         self.dispatch(i, key, down, windows::foreground())
     }
 
+    fn raw(&self, instance: &str, event: windows::Event) {
+        match event {
+            windows::Event::Motion(dx, dy) => {
+                if self.stale.load(Ordering::Acquire) || self.stopped.load(Ordering::Acquire) {
+                    return;
+                }
+                let mut state = self.state.lock().unwrap();
+                for (slot, (device, _)) in state.slots.iter_mut().zip(self.targets.iter()) {
+                    if let Some(stroke) = &mut slot.stroke
+                        && device.instance == instance
+                    {
+                        stroke.x = stroke.x.saturating_add(dx);
+                        stroke.y = stroke.y.saturating_add(dy);
+                    }
+                }
+            }
+            windows::Event::Removed => {
+                let mut state = self.state.lock().unwrap();
+                for (i, (device, _)) in self.targets.iter().enumerate() {
+                    if device.instance == instance {
+                        // The original button may never emit KeyUp. Keep the
+                        // current profile but release all state for this unit.
+                        state.slots[i] = Slot::new(state.slots[i].selected);
+                        self.enqueue(Event::Reset(i));
+                    }
+                }
+            }
+            _ => {
+                event.dispatch(&mut |key, down| self.route(Some(instance), key, down));
+            }
+        }
+    }
+
     fn enqueue(&self, event: Event) -> bool {
         if self.tx.try_send(event).is_ok() {
             return true;
@@ -219,16 +276,30 @@ impl Router {
         let Some(action) = slot.input(deck, key, down) else {
             return false;
         };
+        let source = Source { device: index, key };
+        if let Action::Gesture(gesture) = action {
+            if down {
+                // Two competing gestures on one mouse have no clear owner.
+                if slot.stroke.take().is_none() {
+                    slot.stroke = Some(Stroke {
+                        key,
+                        x: 0,
+                        y: 0,
+                        _motion: windows::Motion::start(),
+                    });
+                }
+            } else if let Some(stroke) = slot.stroke.take_if(|s| s.key == key)
+                && let Some(chord) = gesture.resolve(stroke.x, stroke.y)
+            {
+                return self.enqueue(Event::Tap(source, chord));
+            }
+            return true;
+        }
         if down && matches!(action, Action::NextProfile | Action::PreviousProfile) {
             slot.cycle(deck, action == Action::NextProfile);
             return self.enqueue(Event::Reset(index));
         }
-        self.enqueue(Event::Input(
-            Source { device: index, key },
-            slot.selected,
-            action,
-            down,
-        ))
+        self.enqueue(Event::Input(source, slot.selected, action, down))
     }
 
     fn focus(&self, focus: Focus, exe: &str, inbox: &Receiver<Event>) {
@@ -289,8 +360,9 @@ fn validate(targets: &[(Device, Deck)]) -> io::Result<()> {
 /// Utrzymuj tak długo, jak wymagają tego aktywne profile w procesie.
 pub struct Service {
     router: Arc<Router>,
+    axes: Vec<axes::Session>,
     worker: Option<JoinHandle<()>>,
-    _owner: std::fs::File,
+    _owner: Arc<std::fs::File>,
 }
 
 impl Service {
@@ -305,14 +377,15 @@ impl Service {
             .write(true)
             .open(folder.join("service.lock"))?;
         owner.try_lock()?;
+        let owner = Arc::new(owner);
         let (tx, rx) = sync_channel(256);
         let router = Arc::new(Router::new(Arc::new(targets), tx));
         let mut raw = Vec::new();
         for mouse in [false, true] {
             if router.needs_raw(mouse) {
                 let r = router.clone();
-                raw.push(windows::Raw::start(mouse, move |instance, key, down| {
-                    r.route(Some(instance), key, down);
+                raw.push(windows::Raw::profile(mouse, move |instance, event| {
+                    r.raw(instance, event);
                 })?);
             }
         }
@@ -335,6 +408,7 @@ impl Service {
                 drop((global, raw));
             })?;
         Ok(Self {
+            axes: axes::start(&router, &owner),
             router,
             worker: Some(worker),
             _owner: owner,
@@ -343,6 +417,13 @@ impl Service {
 
     pub fn status(&self, device: &Device) -> Option<Status> {
         self.router.status(device)
+    }
+
+    pub fn axis_status(&self, device: &Device) -> Option<crate::analog::Status> {
+        self.axes
+            .iter()
+            .find(|session| &session.device == device)?
+            .status()
     }
 
     /// Odświeżenie listy USB nie wznawia usługi zatrzymanej przez użytkownika.
@@ -364,6 +445,10 @@ impl Drop for Service {
 fn play(event: Event, targets: &Connected, player: &mut Player, now: u64) {
     match event {
         Event::Reset(i) => player.reset(i),
+        Event::Tap(source, chord) => {
+            player.key(source, Action::Key(chord), true);
+            player.key(source, Action::Key(chord), false);
+        }
         Event::Input(source, profile, action, down) => {
             if down && let Action::Macro(id) = action {
                 let macros = &targets[source.device].1.profiles[profile].macros;

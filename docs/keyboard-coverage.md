@@ -10,7 +10,7 @@ The following paths are predictions based on protocol descriptions, device defin
 
 | Family and connection | Available | Boundary |
 | --- | --- | --- |
-| [Wooting ARM](review-wooting.md), USB on Windows | Profile, debounce, global and per-key actuation and RT. Firmware 2.10+ adds separate per-key RT groups via 3D/1D. FF53 or FF54 can provide preview. | Firmware and valid profile replies gate each section. DKS and SOCD counts only. |
+| [Wooting ARM](review-wooting.md), USB on Windows | Profile, debounce, global and per-key actuation and RT. Firmware 2.10+ adds separate per-key RT groups via 3D/1D. FF53 or FF54 can provide preview. | [Main-layer DKS from 2.5 and SOCD from 2.9.1](review-wooting.md#dks-and-socd) require 2.x firmware and a complete onboard table. Other layers and unsupported functions are preserved. |
 | [Razer Huntsman](razer-coverage.md) V3 Pro, TKL, Mini and selected 8 kHz variants | Per-key actuation and RT in the working profile. RGB uses separate matrix addresses. | No global replacement of individual flags. Regional keys and Fn excluded from analogue changes. |
 | [SteelSeries Apex Pro TKL](steel-keys.md) 1628, 1642, 1632 cable, 1630 receiver | 1628 and 1642 support profile preview, actuation, RT and OLED. 1628 also offers the secondary threshold and Rapid Tap on compatible profiles. | Wireless editions keep their global controls. Selecting a profile for preview does not switch the active profile. |
 | VIA and Vial | Built-in layer geometry for Anvil Native and K3 Max. K3 Max receiver D030 must report 0A30. Matching VIA JSON enables drawings, layers and encoder assignment. Vial supplies its layout. | VIA macro capacity only. Unrecognised collections stay closed. |

@@ -155,6 +155,8 @@ pub enum Command {
     /// w odpowiedzi, żeby spóźniona nie udawała potwierdzenia zapisu.
     Read(u64, String),
     Quit,
+    /// Identyfikator USB, numer otwarcia i czułość na czas połączenia IPC.
+    DpiShift(String, u64, u16),
 }
 
 /// Jedno urządzenie razem z ustawieniami, które silnik mu narzuca.

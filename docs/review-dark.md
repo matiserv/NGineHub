@@ -60,7 +60,7 @@ The protocol comes from the manufacturer's [web configurator](https://software.d
 
 ## Live colors
 
-We send shared effects only through known commands that avoid persistent writes. Hardware testing is still pending.
+By default, shared effects use only commands that avoid persistent writes. Hardware testing is still pending.
 
 | Keyboard | LEDs | After releasing control |
 | --- | --- | --- |
@@ -68,11 +68,14 @@ We send shared effects only through known commands that avoid persistent writes.
 | KD3B rev.2 `195D:2061` | every key | the last frame remains |
 | Terra Nova and Terra Nostra with Vial | every key | the previous effect returns |
 | KD83A and KD87A BFG Edition | one color for the entire keyboard | the previous effect returns |
+| SONiX models over USB or a [compatible receiver](protocols/sonix.md#through-the-24-ghz-receiver) | every key | the onboard effect returns by itself |
 | Witmod KD68B, KD83A, KD87A and KD104A after the [power-cycle test](dark-project.md) | per-key | the last colors may remain |
+| ALU87B Gamma with [firmware 1.0.6 or 1.0.7](dark-project.md#gamma-live-colors), other versions after the [same test](dark-project.md#gamma-persistence-test) | every key | the saved key colors return |
 
 - KD98A and KD3B restore their own effect after disconnection. KD98A can also be switched by saving a different effect in the panel. The panel warns about this under the keyboard name. Releasing control leaves persistent memory untouched to avoid wear.
 - KD98A named `SUNS_ANSI_EN` has a different LED numbering that no one has checked with live colors, so shared RGB leaves it out. Its saved key colors can be edited.
-- ALU87A, DP One, Gamma and the factory Terra boards save every color to memory. SONiX lacks a confirmed volatile command. Witmod supports manual frames and requires checking retention on the connected board before streaming.
+- ALU87A, DP One and the factory Terra boards save every color to memory. Shared RGB leaves them out until you [allow it](dark-project.md#animations-despite-memory-writes). Witmod supports manual frames and requires checking retention on the connected board before streaming.
+- SONiX has a [command for live colors](protocols/sonix.md#live-colors), taken from the manufacturer's page. The 2.4 GHz receiver has separate commands for the same purpose. Neither is confirmed on a Dark Project keyboard yet.
 
 ## Mice
 

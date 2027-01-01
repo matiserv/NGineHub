@@ -3,6 +3,7 @@
 use ngine_core::device::Error;
 
 use super::{Fault, Opcode, Reply, Session, confirm};
+use super::{Model, Transport, optional, profiles::Bank};
 
 const READ_DPI: Opcode = (4, 0x85);
 const WRITE_DPI: Opcode = (4, 0x05);
@@ -41,6 +42,100 @@ fn axes(bytes: &[u8]) -> Dpi {
         u16::from_be_bytes([bytes[0], bytes[1]]),
         u16::from_be_bytes([bytes[2], bytes[3]]),
     ]
+}
+
+/// NOSTORE scalar DPI uses a different address from a settings-panel write.
+/// Only USB variants with documented live write and readback are listed.
+/// See docs/dpi-shift.md for the model-specific protocol evidence.
+pub struct Shift {
+    model: Model,
+    profile: u8,
+    levels: Stages,
+    original: Dpi,
+    requested: Dpi,
+}
+
+impl Shift {
+    const TX: u8 = 0x1f;
+    const LIVE: u8 = 0;
+
+    pub fn range(model: Model) -> Option<std::ops::RangeInclusive<u16>> {
+        matches!(model.pid, 0x0060 | 0x0064 | 0x00cb | 0x00ea).then_some(MIN_DPI..=model.max_dpi)
+    }
+
+    fn profile(model: Model, session: &mut Session) -> Reply<u8> {
+        match model.pid {
+            // This receiver also exposes an active profile number.
+            0x00ea => Bank::ActiveProfile.number(session),
+            _ => model.bank.number(session),
+        }
+    }
+
+    fn levels(model: Model, session: &mut Session) -> Reply<Stages> {
+        Stages::read(
+            StageTable::Fixed(Self::TX),
+            Self::LIVE,
+            model.max_dpi,
+            session,
+        )
+    }
+
+    fn current(session: &mut Session) -> Reply<Dpi> {
+        let data = session.get(Self::TX, READ_DPI, &[0; 7], 7)?;
+        if data[0] != Self::LIVE || data[5..7] != [0, 0] {
+            return Err(Fault::Broken(Error::UnexpectedReply));
+        }
+        Ok(axes(&data[1..5]))
+    }
+
+    fn send(dpi: Dpi, session: &mut Session) -> Result<(), Error> {
+        let [[xh, xl], [yh, yl]] = dpi.map(u16::to_be_bytes);
+        let sent = session.set(Self::TX, WRITE_DPI, &[Self::LIVE, xh, xl, yh, yl, 0, 0]);
+        if let Err(Fault::Refused) = sent {
+            return Err(Error::Unavailable);
+        }
+        // A missing SET response does not imply the sensor was unchanged.
+        optional(confirm(&dpi, || Self::current(session)))?.ok_or(Error::NotConfirmed)
+    }
+
+    pub fn press(
+        device: &mut dyn Transport,
+        model: Model,
+        dpi: u16,
+        held: impl Fn() -> bool,
+    ) -> Result<Option<Self>, Error> {
+        let range = Self::range(model).ok_or(Error::Unavailable)?;
+        if !range.contains(&dpi) || !held() {
+            return Ok(None);
+        }
+        let session = &mut Session { device };
+        let profile = optional(Self::profile(model, session))?.ok_or(Error::Unavailable)?;
+        let levels = optional(Self::levels(model, session))?.ok_or(Error::Unavailable)?;
+        let original = optional(Self::current(session))?.ok_or(Error::Unavailable)?;
+        let requested = [((dpi + 25) / 50) * 50; 2];
+        if original == requested || !original.iter().all(|d| range.contains(d)) || !held() {
+            return Ok(None);
+        }
+        Self::send(requested, session)?;
+        Ok(Some(Self {
+            model,
+            profile,
+            levels,
+            original,
+            requested,
+        }))
+    }
+
+    pub fn release(self, device: &mut dyn Transport) -> Result<(), Error> {
+        let session = &mut Session { device };
+        if optional(Self::profile(self.model, session))? == Some(self.profile)
+            && optional(Self::levels(self.model, session))? == Some(self.levels)
+            && optional(Self::current(session))? == Some(self.requested)
+        {
+            Self::send(self.original, session)?;
+        }
+        Ok(())
+    }
 }
 
 /// Transakcja i format tabeli poziomów. Transakcja może się różnić od

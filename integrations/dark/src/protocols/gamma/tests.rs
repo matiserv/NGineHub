@@ -7,7 +7,12 @@ use std::collections::{BTreeMap, VecDeque};
 struct FakeKeyboard {
     lighting: Data,
     travel: Data,
+    /// Tabela, z której klawiatura rysuje klawisze.
     colours: BTreeMap<u8, [u8; 3]>,
+    /// Ta sama tabela w pamięci trwałej i liczba jej kasowań.
+    flash: BTreeMap<u8, [u8; 3]>,
+    erased: usize,
+    version: &'static [u8],
     parameters: BTreeMap<(u8, u8), [u8; 2]>,
     replies: VecDeque<Vec<u8>>,
     writes: Vec<(u8, Vec<u8>)>,
@@ -18,6 +23,8 @@ struct FakeKeyboard {
     /// Pomiary przełączników i rodzaj, o który ostatnio zapytano.
     samples: Vec<u16>,
     sampled: Option<u8>,
+    sampled_halves: Vec<u8>,
+    truncate_half: Option<u8>,
 }
 
 impl FakeKeyboard {
@@ -35,6 +42,9 @@ impl FakeKeyboard {
             lighting,
             travel,
             colours: BTreeMap::new(),
+            flash: BTreeMap::new(),
+            erased: 0,
+            version: b"App V1.0.7",
             parameters: base.collect(),
             replies: VecDeque::new(),
             writes: Vec::new(),
@@ -43,6 +53,8 @@ impl FakeKeyboard {
             gives_macros: true,
             samples: vec![0; 178],
             sampled: None,
+            sampled_halves: Vec::new(),
+            truncate_half: None,
         }
     }
 
@@ -105,11 +117,25 @@ impl FakeKeyboard {
         self.writes.iter().map(|(command, _)| *command).collect()
     }
 
+    fn unplug(&mut self) {
+        self.colours = self.flash.clone();
+        self.replies.clear();
+    }
+
     fn table(&mut self, command: u8, data: &mut [u8]) {
         let is_write = data[0] == WRITE;
-        for entry in data[1..TABLE_SIZE].as_chunks_mut::<4>().0 {
+        let first = data[1..5].to_vec();
+        let entries = data[1..TABLE_SIZE].as_chunks_mut::<4>().0;
+        for (number, entry) in entries.iter_mut().enumerate() {
             let [key, attribute] = [entry[0], entry[1]];
             if !KEYS.contains(&key) && (command, key) != (KEY_COLOURS, FN_LIGHT) {
+                // Tak samo decyduje firmware 1.0.7 pod adresem 0800D144,
+                // także przy zwykłym odczycie.
+                let ends = first == [0xfe; 4] || (number, *entry) == (1, [0xff; 4]);
+                if command == KEY_COLOURS && ends {
+                    self.flash = self.colours.clone();
+                    self.erased += 1;
+                }
                 continue;
             }
             match (command, is_write) {
@@ -167,7 +193,7 @@ impl Port for FakeKeyboard {
             }
             VERSION => {
                 data = vec![0; DATA_SIZE];
-                data[26..36].copy_from_slice(b"App V1.07 ");
+                data[26..][..self.version.len()].copy_from_slice(self.version);
             }
             0x24 => self.function(3, &[9, 10, 19], &data[1..length]),
             0x25 => self.function(4, &[9, 19], &data[1..length]),
@@ -177,6 +203,10 @@ impl Port for FakeKeyboard {
             0x20 => self.macro_steps(&mut data),
             0x12 => {
                 self.send_samples(data[0], data[1]);
+                self.sampled_halves.push(data[1]);
+                if self.truncate_half == Some(data[1]) {
+                    self.replies.pop_back();
+                }
                 return Ok(());
             }
             SYSTEM => {}
@@ -201,13 +231,17 @@ impl Port for FakeKeyboard {
     fn pause(&mut self, _: Duration) {}
 }
 
+fn gamma() -> Gamma {
+    Gamma("test".into())
+}
+
 fn save(port: &mut FakeKeyboard, change: impl FnOnce(&mut Settings)) -> Settings {
-    let before = Gamma.read(port).unwrap();
+    let before = gamma().read(port).unwrap();
     let mut after = before.clone();
     change(&mut after);
     port.writes.clear();
-    Gamma.write(port, &before, &after).unwrap();
-    let saved = Gamma.read(port).unwrap();
+    gamma().write(port, &before, &after).unwrap();
+    let saved = gamma().read(port).unwrap();
     saved.confirm(&before, &after).unwrap()
 }
 
@@ -218,7 +252,7 @@ fn magnetic(key: u8, field: Magnetic) -> Setting {
 /// Zmiana taka jak na stronie: po każdej kontrolki dopasowują się do niej.
 fn choose(stored: &Settings, draft: &mut Settings, setting: Setting, value: u32) {
     assert!(draft.set(setting, Value::Number(value)), "{setting:?}");
-    *draft = Gamma.reshape_from(stored, setting, draft.clone());
+    *draft = gamma().reshape_from(stored, setting, draft.clone());
 }
 
 fn edit(port: &mut FakeKeyboard, changes: &[(Setting, u32)]) -> Settings {
@@ -250,9 +284,10 @@ fn the_checksum_matches_the_frames_of_the_vendor() {
 fn a_read_shows_everything_and_changes_nothing() {
     let mut port = FakeKeyboard::new();
     port.colours.insert(0x04, [1, 2, 3]);
-    let settings = Gamma.read(&mut port).unwrap();
+    let settings = gamma().read(&mut port).unwrap();
     assert!(port.writes.is_empty());
-    assert_eq!(settings.details[0].1, "App V1.07");
+    assert_eq!(port.erased, 0);
+    assert_eq!(settings.details[0].1, "App V1.0.7");
     assert_eq!(settings.number(Setting::Effect), Some(4));
     assert_eq!(settings.colour(Setting::Colour(1)), Some(Rgb(10, 20, 30)));
     let key = settings.colour(Setting::KeyColour(0x04));
@@ -404,11 +439,11 @@ fn a_pair_joins_the_others_and_leaves_without_taking_them_away() {
 #[test]
 fn a_change_made_on_the_keyboard_stops_the_save() {
     let mut port = FakeKeyboard::new();
-    let before = Gamma.read(&mut port).unwrap();
+    let before = gamma().read(&mut port).unwrap();
     let mut after = before.clone();
     assert!(after.set(Setting::Brightness, Value::Number(1)));
     port.lighting[light::EFFECT] = 9;
-    let refused = Gamma.write(&mut port, &before, &after);
+    let refused = gamma().write(&mut port, &before, &after);
     assert_eq!(refused, Err(Error::ChangedMeanwhile));
     assert!(port.writes.is_empty());
 }
@@ -417,7 +452,7 @@ fn a_change_made_on_the_keyboard_stops_the_save() {
 fn an_older_firmware_without_fn_layers_still_shows_the_rest() {
     let mut port = FakeKeyboard::new();
     port.has_fn_layers = false;
-    let settings = Gamma.read(&mut port).unwrap();
+    let settings = gamma().read(&mut port).unwrap();
     assert!(settings.value(Setting::LayerKey(0, 0x04)).is_some());
     assert_eq!(settings.value(Setting::LayerKey(1, 0x04)), None);
     assert_eq!(settings.number(Setting::ActuationPoint), Some(120));
@@ -426,12 +461,12 @@ fn an_older_firmware_without_fn_layers_still_shows_the_rest() {
 #[test]
 fn replies_out_of_range_never_lead_to_a_write() {
     let mut port = FakeKeyboard::new();
-    let before = Gamma.read(&mut port).unwrap();
+    let before = gamma().read(&mut port).unwrap();
     port.travel[4] = 0xff;
-    let refused = Gamma.write(&mut port, &before, &before);
+    let refused = gamma().write(&mut port, &before, &before);
     assert_eq!(refused, Err(Error::UnexpectedReply));
     assert_eq!(
-        Gamma.restore_factory(&mut port),
+        gamma().restore_factory(&mut port),
         Err(Error::UnexpectedReply)
     );
     assert!(port.writes.is_empty());
@@ -440,7 +475,7 @@ fn replies_out_of_range_never_lead_to_a_write() {
 #[test]
 fn the_factory_reset_is_sent_once() {
     let mut port = FakeKeyboard::new();
-    Gamma.restore_factory(&mut port).unwrap();
+    gamma().restore_factory(&mut port).unwrap();
     assert_eq!(port.writes, [(SYSTEM, vec![0x11, 0xff, 0xff])]);
 }
 
@@ -519,7 +554,7 @@ fn a_time_between_the_steps_of_the_slider_survives_other_changes() {
 fn undoing_a_function_brings_back_what_it_had_hidden() {
     let mut port = FakeKeyboard::new();
     port.set(0x05, attribute::BASE, 0x06);
-    let stored = Gamma.read(&mut port).unwrap();
+    let stored = gamma().read(&mut port).unwrap();
     let mut draft = stored.clone();
     let function = magnetic(0x05, Magnetic::Function);
     choose(&stored, &mut draft, function, functions::DKS.into());
@@ -533,7 +568,7 @@ fn undoing_a_function_brings_back_what_it_had_hidden() {
 #[test]
 fn a_key_in_a_pair_has_no_other_function() {
     let mut port = FakeKeyboard::new();
-    let stored = Gamma.read(&mut port).unwrap();
+    let stored = gamma().read(&mut port).unwrap();
     let mut draft = stored.clone();
     let pair = Setting::SnapTap(SnapPair::LeftRight);
     let function = magnetic(0x04, Magnetic::Function);
@@ -542,10 +577,10 @@ fn a_key_in_a_pair_has_no_other_function() {
     choose(&stored, &mut draft, function, functions::NONE.into());
     assert_eq!(draft, stored);
     assert!(draft.set(pair, Value::Toggle(true)));
-    draft = Gamma.reshape_from(&stored, pair, draft);
+    draft = gamma().reshape_from(&stored, pair, draft);
     assert_eq!(draft.value(function), None);
     assert!(draft.set(pair, Value::Toggle(false)));
-    assert_eq!(Gamma.reshape_from(&stored, pair, draft), stored);
+    assert_eq!(gamma().reshape_from(&stored, pair, draft), stored);
 }
 
 #[test]
@@ -629,14 +664,14 @@ fn macros_get_separate_places_and_keep_their_exact_pauses() {
 #[test]
 fn a_full_memory_stops_the_save_before_anything_is_sent() {
     let mut port = FakeKeyboard::new();
-    let before = Gamma.read(&mut port).unwrap();
+    let before = gamma().read(&mut port).unwrap();
     let mut after = before.clone();
     assert!(after.set(Setting::Brightness, Value::Number(1)));
     for &key in &KEYS[..8] {
         let function = magnetic(key, Magnetic::Function);
         choose(&before, &mut after, function, functions::MACRO.into());
     }
-    let refused = Gamma.write(&mut port, &before, &after);
+    let refused = gamma().write(&mut port, &before, &after);
     assert_eq!(refused, Err(Error::NoRoom));
     assert!(port.writes.is_empty());
 }
@@ -662,7 +697,7 @@ fn macros_need_a_keyboard_that_gives_them_back() {
     let mut port = FakeKeyboard::new();
     port.gives_macros = false;
     port.set(0x05, attribute::MODE, functions::MACRO);
-    let mut settings = Gamma.read(&mut port).unwrap();
+    let mut settings = gamma().read(&mut port).unwrap();
     let wanted = Value::Number(functions::MACRO.into());
     assert!(!settings.set(magnetic(0x04, Magnetic::Function), wanted));
     let function = settings.number(magnetic(0x05, Magnetic::Function));
@@ -673,7 +708,7 @@ fn macros_need_a_keyboard_that_gives_them_back() {
 #[test]
 fn the_travel_preview_reads_the_switch_of_the_chosen_key() {
     let mut port = FakeKeyboard::new();
-    let sensors = Gamma.sensors().unwrap();
+    let sensors = gamma().sensors().unwrap();
     // Escape jest w pierwszej połowie, a strzałka w prawo na końcu drugiej.
     (port.samples[0], port.samples[147]) = (1900, 9000);
     assert_eq!((sensors.travel)(&mut port, 0x29), Ok(Some(50)));
@@ -710,7 +745,12 @@ fn calibration_waits_for_every_key_and_always_ends() {
 
     let keyboard = Shared(Arc::new(Mutex::new(FakeKeyboard::new())));
     let set = |place: usize, value| keyboard.0.lock().unwrap().samples[place] = value;
-    let mut calibration = Calibrating::start(keyboard.clone(), Gamma.sensors().unwrap()).unwrap();
+    let mut calibration = Calibrating::start(
+        keyboard.clone(),
+        gamma().sensors().unwrap(),
+        "calibration-test".into(),
+    )
+    .unwrap();
     assert_eq!(calibration.remaining().unwrap().len(), 87);
     // 200 i więcej to klawisz w połowie drogi.
     set(0, 200);
@@ -732,4 +772,156 @@ fn calibration_waits_for_every_key_and_always_ends() {
     ];
     assert_eq!(keyboard.writes, start_and_stop);
     assert_eq!(keyboard.sampled, Some(6));
+}
+
+#[test]
+fn saved_key_colours_survive_unplugging_and_erase_the_memory_once() {
+    for count in [1, 2, 14, 15, 29, KEYS.len()] {
+        let mut port = FakeKeyboard::new();
+        let picked = Rgb(count as u8, 2, 3);
+        save(&mut port, |draft| {
+            for &key in &KEYS[..count] {
+                assert!(draft.set(Setting::KeyColour(key), Value::Colour(picked)));
+            }
+        });
+        assert_eq!(port.erased, 1, "{count}");
+        port.unplug();
+        let settings = gamma().read(&mut port).unwrap();
+        for (index, &key) in KEYS.iter().enumerate() {
+            let expected = if index < count { picked } else { Rgb(0, 0, 0) };
+            assert_eq!(settings.colour(Setting::KeyColour(key)), Some(expected));
+        }
+    }
+}
+
+/// Każda liczba zmienionych klawiszy, także jeden i piętnaście, czyli pakiet
+/// z jednym klawiszem na końcu.
+#[test]
+fn live_frames_never_touch_the_permanent_memory() {
+    use crate::protocols::retention::Board as _;
+    let mut port = FakeKeyboard::new();
+    port.colours.insert(KEYS[3], [9, 8, 7]);
+    port.flash = port.colours.clone();
+    let board = live::Board::identify(&mut port).unwrap();
+    let own = board.stored(&mut port).unwrap().unwrap();
+    let mut shown = own.clone();
+    board.show(&mut port, &shown, None).unwrap();
+    for changed in 1..=shown.len() {
+        let mut frame = shown.clone();
+        // Biel to same FF, tak jak wypełnienie pakietu.
+        frame[..changed].fill(match changed % 2 {
+            0 => Rgb(0xff, 0xff, 0xff),
+            _ => Rgb(0xfe, 0xfe, 0xfe),
+        });
+        board.show(&mut port, &frame, Some(&shown)).unwrap();
+        assert_eq!(board.stored(&mut port).unwrap().unwrap(), frame);
+        shown = frame;
+    }
+    assert_eq!(port.erased, 0);
+    port.unplug();
+    assert_eq!(board.stored(&mut port).unwrap().unwrap(), own);
+}
+
+#[test]
+fn only_the_firmware_we_have_read_skips_the_unplug_test() {
+    use crate::protocols::retention::Board as _;
+    let id = "firmware versions";
+    let sessions = live::Board::sessions();
+    for (version, is_known) in [
+        (&b"App V1.0.6"[..], true),
+        (b"App V1.0.7", true),
+        (b"App V1.0.5", false),
+        (b"App V1.0.71", false),
+        (b"App V1.1.0", false),
+    ] {
+        let mut port = FakeKeyboard::new();
+        port.version = version;
+        let board = live::Board::identify(&mut port).unwrap();
+        for ready in [false, true] {
+            sessions.observe(id, &board, ready);
+            assert_eq!(sessions.state(id).unwrap().live(), is_known && ready);
+        }
+        assert_eq!(Gamma(id.into()).paints_live(), is_known);
+    }
+}
+
+/// Kolory, które zostały po próbie i animacji, mają być kolorami użytkownika.
+#[test]
+fn live_colours_send_only_changes_and_never_hide_the_choice_of_the_user() {
+    use crate::protocols::retention::Board as _;
+    let mut port = FakeKeyboard::new();
+    port.colours.insert(KEYS[0], [1, 2, 3]);
+    port.colours.insert(FN_LIGHT, [4, 5, 6]);
+    let board = live::Board::identify(&mut port).unwrap();
+    assert_eq!(board.version, "App V1.0.7");
+    assert!(!board.is_ready(&mut port).unwrap());
+    port.lighting[light::EFFECT] = PER_KEY;
+    assert!(board.is_ready(&mut port).unwrap());
+    port.lighting[light::BRIGHTNESS] = 0;
+    assert!(!board.is_ready(&mut port).unwrap());
+    port.lighting[light::BRIGHTNESS] = 2;
+
+    let own = board.stored(&mut port).unwrap().unwrap();
+    assert_eq!(own.len(), board.shape().spots().len());
+    assert_eq!((own[0], own[86]), (Rgb(1, 2, 3), Rgb(4, 5, 6)));
+    let mut frame = vec![Rgb(7, 7, 7); own.len()];
+    board.show(&mut port, &frame, None).unwrap();
+    assert_eq!(port.written(), [KEY_COLOURS; 7]);
+    assert_eq!(board.stored(&mut port).unwrap().unwrap(), frame);
+    port.writes.clear();
+    let shown = frame.clone();
+    frame[86] = Rgb(8, 8, 8);
+    board.show(&mut port, &frame, Some(&shown)).unwrap();
+    assert_eq!(port.written(), [KEY_COLOURS]);
+    // Dwa wpisy, bo pakiet z jednym klawiszem zapisałby klatkę na stałe.
+    let twice = [FN_LIGHT, 8, 8, 8, FN_LIGHT, 8, 8, 8, 0xff];
+    assert_eq!(port.writes[0].1[1..10], twice);
+    assert!(board.show(&mut port, &frame[1..], None).is_err());
+
+    // Strona pokazuje i zapisuje kolory użytkownika, a nie klatkę.
+    let family = Gamma("live colours".into());
+    let sessions = live::Board::sessions();
+    sessions.observe(&family.0, &board, true);
+    sessions.keep(&family.0, Some(own));
+    let before = family.read(&mut port).unwrap();
+    let first = Setting::KeyColour(KEYS[0]);
+    assert_eq!(before.colour(first), Some(Rgb(1, 2, 3)));
+    let mut after = before.clone();
+    assert!(after.set(first, Value::Colour(Rgb(9, 9, 9))));
+    family.write(&mut port, &before, &after).unwrap();
+    let saved = family.read(&mut port).unwrap();
+    assert_eq!(
+        saved.confirm(&before, &after).unwrap().colour(first),
+        Some(Rgb(9, 9, 9))
+    );
+    assert_eq!(sessions.own(&family.0).unwrap()[0], Rgb(9, 9, 9));
+    // Zapis w trakcie animacji utrwala kolory użytkownika, a nie klatkę.
+    assert_eq!(port.erased, 1);
+    port.unplug();
+    let kept = board.stored(&mut port).unwrap().unwrap();
+    assert_eq!(Some(kept), sessions.own(&family.0));
+}
+
+#[test]
+fn analogue_scan_batches_switches_and_drops_incomplete_halves() {
+    use axes::Selection;
+    let mut board = FakeKeyboard::new();
+    board.samples[0] = 1900;
+    board.samples[147] = 4200;
+    let group = Selection::new([41, 79, 0, 26, 4, 22, 7, 0, 0, 0]).unwrap();
+    let sample = group.poll(&mut board).unwrap();
+    assert_eq!(&sample[..3], &[32768, 65535, 0]);
+    assert_eq!(board.sampled_halves, [1, 2]);
+    assert_eq!(board.sampled, Some(2));
+    board.samples.fill(0);
+    assert_eq!(group.poll(&mut board), Ok([0; 10]));
+    board.truncate_half = Some(2);
+    assert_eq!(group.poll(&mut board), Err(Error::UnexpectedReply));
+    board.sampled_halves.clear();
+    let one = Selection::new([41, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+    assert_eq!(one.poll(&mut board), Ok([0; 10]));
+    assert_eq!(board.sampled_halves, [1]);
+    assert!(board.writes.is_empty());
+    assert!(Selection::new([0; 10]).is_err());
+    assert!(Selection::new([0xf0; 10]).is_err());
 }

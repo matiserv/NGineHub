@@ -3,11 +3,13 @@
 use super::queue::{self, Receiver, Sender, channel};
 use std::collections::BTreeMap;
 use std::ffi::CString;
+use std::sync::Weak;
 use std::sync::mpsc::RecvTimeoutError;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use ngine_core::adapters::usb_instance_for_hid;
+use ngine_core::device::Setting;
 use ngine_core::hid::{HidDevice, HidResult};
 use ngine_core::layout::Element;
 use ngine_core::live::Frame;
@@ -15,6 +17,7 @@ use steelngine_core::ConnectedMouse;
 use steelngine_core::config::Rgb;
 use steelngine_core::mice::{self, Profile};
 use steelngine_core::packet::Packet;
+use steelngine_core::settings::Action;
 
 use super::{Found, GAP, Line, Question, RETRY, Shown, fit, found, open_one};
 use crate::lights::{RIVAL_5_DESTINY, WIRED_FRAME};
@@ -25,6 +28,7 @@ pub enum Command {
     /// Ustawienia do pamięci ulotnej: czułość na czas gry albo profil
     /// ze starszego pliku. Nigdy nie zapisują się na stałe.
     Setup(u64, Vec<Packet>, Vec<u16>),
+    Shift(u64, u16, Weak<()>),
     Colors(u64, Vec<Rgb>),
     Release(u64),
     Ask(Question),
@@ -81,6 +85,7 @@ fn collections(
 #[derive(Default)]
 struct Pending {
     setup: Option<(Vec<Packet>, Vec<u16>)>,
+    shift: Option<(u16, Weak<()>)>,
     colors: Option<Vec<Rgb>>,
     release: bool,
 }
@@ -102,6 +107,7 @@ impl Pending {
     fn accept(&mut self, session: u64, command: Command) {
         match command {
             Command::Setup(to, packets, dpi) if session == to => self.setup = Some((packets, dpi)),
+            Command::Shift(to, dpi, owner) if session == to => self.shift = Some((dpi, owner)),
             Command::Colors(to, colors) if session == to => self.colors = Some(colors),
             Command::Release(to) if session == to => {
                 self.colors = None;
@@ -109,6 +115,46 @@ impl Pending {
             }
             _ => {}
         }
+    }
+}
+
+/// No firmware query returns the active level. A one-entry table actually
+/// sent through this handle is the only unambiguous source for restoration.
+#[derive(Default)]
+struct LiveDpi {
+    base: Option<u16>,
+    owner: Option<Weak<()>>,
+}
+
+impl LiveDpi {
+    fn applied(&mut self, levels: &[u16]) {
+        self.owner = None;
+        self.base = match levels {
+            [only] => Some(*only),
+            _ => None,
+        };
+    }
+
+    fn pressed(&mut self, model: &Profile, dpi: u16, owner: Weak<()>) -> Option<Vec<Packet>> {
+        let range = model.shift_range()?;
+        if self.owner.is_some()
+            || owner.strong_count() == 0
+            || !range.contains(&self.base?)
+            || !range.contains(&dpi)
+            || self.base == Some(dpi)
+        {
+            return None;
+        }
+        self.owner = Some(owner);
+        Some(model.dpi_packets(&[dpi]))
+    }
+
+    fn restore(&mut self, model: &Profile, force: bool) -> Option<Vec<Packet>> {
+        if !force && self.owner.as_ref()?.strong_count() != 0 {
+            return None;
+        }
+        self.owner.take()?;
+        Some(model.dpi_packets(&[self.base?]))
     }
 }
 
@@ -123,6 +169,7 @@ struct Connection {
     /// W pamięci ulotnej mogła zostać ostatnia klatka animacji.
     repainted: bool,
     pending: Pending,
+    dpi: LiveDpi,
 }
 
 impl Connection {
@@ -150,6 +197,7 @@ impl Connection {
             },
             repainted: false,
             pending: Pending::default(),
+            dpi: LiveDpi::default(),
         })
     }
 
@@ -157,6 +205,33 @@ impl Connection {
     /// stały kolor.
     fn answer(&mut self, question: Question) -> HidResult<()> {
         let mut line = line_to(&self.device, &self.mouse, self.next_packet);
+        // A save commits the entire working state, including sensitivity.
+        // Restore first, even if only an unrelated setting is being changed.
+        if question.writes()
+            && let Some(base) = self.dpi.restore(self.profile, true)
+            && let Err(error) = line.send_all(&base)
+        {
+            (question.reply)(
+                question.request,
+                Err(ngine_core::device::Error::Unavailable),
+            );
+            return Err(error);
+        }
+        let mut applied = None;
+        if let Action::Write {
+            wanted, changed, ..
+        } = &question.request.action
+            && changed
+                .iter()
+                .any(|key| matches!(key, Setting::DpiStageCount | Setting::DpiStage(_)))
+        {
+            self.dpi.applied(&[]);
+            if wanted.number(Setting::DpiStageCount) == Some(1) {
+                applied = wanted
+                    .number(Setting::DpiStage(1))
+                    .and_then(|n| u16::try_from(n).ok());
+            }
+        }
         let repaint = self.repainted && question.writes();
         let packets = repaint.then(|| {
             if ngine_core::openrgb::external_active() {
@@ -165,7 +240,11 @@ impl Connection {
             let still = question.still.map(|rgb| self.shown.order().base.color(rgb));
             resting(self.profile, still)
         });
-        question.answer_resting(&mut line, packets);
+        if question.answer_resting(&mut line, packets)
+            && let Some(dpi) = applied
+        {
+            self.dpi.applied(&[dpi]);
+        }
         if repaint && !ngine_core::openrgb::external_active() {
             self.shown
                 .replay(|frame| line.send_colors(&self.profile.colors(&frame.zones, None)))?;
@@ -180,7 +259,17 @@ impl Connection {
             && !packets.is_empty()
         {
             line.send_all(&packets)?;
+            // A game/profile change replaces the temporary table itself.
+            self.dpi.applied(&dpi);
             emit(Event::Applied(self.mouse.session, dpi));
+        }
+        if let Some(base) = self.dpi.restore(self.profile, false) {
+            line.send_all(&base)?;
+        }
+        if let Some((dpi, owner)) = self.pending.shift.take()
+            && let Some(shift) = self.dpi.pressed(self.profile, dpi, owner)
+        {
+            line.send_all(&shift)?;
         }
         // Ustawienia mogły przesunąć termin następnego pakietu.
         let mut colors = self
@@ -292,13 +381,24 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
             .values()
             .filter_map(|c| c.pending.colors_at(c.shown.ready, c.next_packet))
             .fold(scan_at, Instant::min);
+        // The lifetime of the IPC pipe is also the release signal if the
+        // client exits abruptly. Idle mice keep the normal scan interval.
+        let wake_at = if connected.values().any(|c| c.dpi.owner.is_some()) {
+            wake_at.min(Instant::now() + Duration::from_millis(8))
+        } else {
+            wake_at
+        };
         let first = rx.recv_timeout(wake_at.saturating_duration_since(Instant::now()));
-        if matches!(first, Err(RecvTimeoutError::Disconnected)) {
-            return;
-        }
         let count = connected.len();
         match first {
-            Ok(Command::Quit) => return,
+            Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => {
+                for c in connected.values_mut() {
+                    if let Some(base) = c.dpi.restore(c.profile, true) {
+                        let _ = line_to(&c.device, &c.mouse, c.next_packet).send_all(&base);
+                    }
+                }
+                return;
+            }
             Ok(Command::Ask(question)) => {
                 // Inne egzemplarze i urządzenia tuż po podłączeniu.
                 let id = question.request.instance.clone();
@@ -312,11 +412,14 @@ fn run(rx: Receiver<Command>, emit: impl Fn(Event)) {
             }
             Ok(
                 command @ (Command::Setup(target, ..)
+                | Command::Shift(target, ..)
                 | Command::Colors(target, _)
                 | Command::Release(target)),
             ) => {
                 if let Some(current) = connected.values_mut().find(|c| c.mouse.session == target) {
-                    if current.pending.colors.is_some() && !matches!(command, Command::Setup(..)) {
+                    if current.pending.colors.is_some()
+                        && matches!(command, Command::Colors(..) | Command::Release(_))
+                    {
                         current.shown.skipped();
                     }
                     current.pending.accept(target, command);
@@ -359,6 +462,52 @@ fn read_battery(line: &mut Line, profile: &Profile) -> HidResult<Option<(u8, boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn rival_5_shift_needs_an_observed_single_level_and_follows_the_ipc_owner() {
+        let profile = mice::find(mice::RIVAL_5).unwrap();
+        let mut dpi = LiveDpi::default();
+        let owner = Arc::new(());
+        let press = |dpi: &mut LiveDpi| dpi.pressed(profile, 400, Arc::downgrade(&owner));
+        assert!(press(&mut dpi).is_none());
+        dpi.applied(&[800, 1600]);
+        assert!(press(&mut dpi).is_none());
+        dpi.applied(&[800]);
+        assert!(dpi.pressed(profile, 1, Arc::downgrade(&owner)).is_none());
+        assert_eq!(press(&mut dpi), Some(profile.dpi_packets(&[400])));
+        assert!(press(&mut dpi).is_none());
+        assert!(dpi.restore(profile, false).is_none());
+        drop(owner);
+        assert_eq!(
+            dpi.restore(profile, false),
+            Some(profile.dpi_packets(&[800]))
+        );
+        assert!(dpi.restore(profile, false).is_none());
+    }
+
+    #[test]
+    fn new_game_setup_invalidates_shift_and_release_does_not_restore_stale_level() {
+        let profile = mice::find(mice::RIVAL_5).unwrap();
+        let mut dpi = LiveDpi::default();
+        dpi.applied(&[800]);
+        let owner = Arc::new(());
+        assert!(dpi.pressed(profile, 400, Weak::new()).is_none());
+        assert!(dpi.pressed(profile, 400, Arc::downgrade(&owner)).is_some());
+        dpi.applied(&[2400]);
+        drop(owner);
+        assert!(dpi.restore(profile, false).is_none());
+        let other = Arc::new(());
+        assert!(dpi.pressed(profile, 400, Arc::downgrade(&other)).is_some());
+        // A manual save must first clear the temporary DPI from RAM.
+        assert_eq!(
+            dpi.restore(profile, true),
+            Some(profile.dpi_packets(&[2400]))
+        );
+        let mut pending = Pending::default();
+        pending.accept(2, Command::Shift(1, 400, Arc::downgrade(&other)));
+        assert!(pending.shift.is_none());
+    }
 
     #[test]
     fn colors_wait_for_both_deadlines_and_only_the_latest_survives() {

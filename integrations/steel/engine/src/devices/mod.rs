@@ -528,7 +528,7 @@ impl Question {
         self.answer_resting(line, None);
     }
 
-    fn answer_resting(self, line: &mut dyn Wire, resting: Option<Vec<Packet>>) {
+    fn answer_resting(self, line: &mut dyn Wire, resting: Option<Vec<Packet>>) -> bool {
         let mut perform = || {
             let (_, model) = settings::find(self.pid).ok_or(Error::Unavailable)?;
             // Zapisu nie wolno przerwać w połowie, więc nagrywanie na niego czeka.
@@ -548,7 +548,9 @@ impl Question {
             settings::perform(model, line, &self.request.action)
         };
         let result = perform();
+        let succeeded = result.is_ok();
         (self.reply)(self.request, result);
+        succeeded
     }
 
     /// Otwiera wskazany egzemplarz tylko na czas rozmowy. Dotyczy urządzeń

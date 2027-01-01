@@ -17,11 +17,11 @@ const TRAVEL: u8 = 2;
 const CALIBRATION: u8 = 6;
 const START: u8 = 0x0c;
 const STOP: u8 = 0x0d;
-const HALF: usize = 89;
+pub(super) const HALF: usize = 89;
 /// Dalsze raporty mają same dane i zera na końcu.
 const PAYLOAD: usize = 60;
 /// Pełny skok w mikrometrach, tak jak liczy go konfigurator.
-const FULL: u32 = 3800;
+pub(super) const FULL: u32 = 3800;
 /// Skalibrowany klawisz zgłasza wartość większą od zera i mniejszą od tej.
 const CALIBRATED: u16 = 200;
 /// Umowny kod klawisza Fn, który nie ma swojego numeru HID.
@@ -47,24 +47,55 @@ pub static SENSORS: Sensors = Sensors {
 };
 
 fn samples(port: &mut dyn Port, kind: u8, half: u8) -> Result<Vec<u16>, Error> {
-    for _ in 0..REPLY_ATTEMPTS {
-        if port.input(Duration::ZERO)?.is_none() {
+    read_half(port, kind, half, false)
+}
+
+pub(super) fn depths(port: &mut dyn Port, half: u8) -> Result<Vec<u16>, Error> {
+    read_half(port, TRAVEL, half, true)
+}
+
+fn read_half(port: &mut dyn Port, kind: u8, half: u8, live: bool) -> Result<Vec<u16>, Error> {
+    let receive = |port: &mut dyn Port, wait: Duration| {
+        if live {
+            port.pressure(wait)
+        } else {
+            port.input(wait)
+        }
+    };
+    for n in 0..REPLY_ATTEMPTS {
+        if receive(port, Duration::ZERO)?.is_none() {
             break;
+        }
+        if live && n + 1 == REPLY_ATTEMPTS {
+            return Err(Error::UnexpectedReply);
         }
     }
     send(port, COMMAND, 4, &[kind, half, 0xff, 0xff], DELAY)?;
     let mut bytes = Vec::with_capacity(HALF * 2 + 1);
     for _ in 0..REPLY_ATTEMPTS {
-        let Some(reply) = port.input(REPLY_TIME)? else {
+        let wait = if live {
+            Duration::from_millis(3)
+        } else {
+            REPLY_TIME
+        };
+        let Some(reply) = receive(port, wait)? else {
             break;
         };
         if reply.len() != REPORT_SIZE - 1 {
+            if live {
+                return Err(Error::UnexpectedReply);
+            }
             continue;
         }
         if !bytes.is_empty() {
+            if live && reply[PAYLOAD..].iter().any(|&v| v != 0) {
+                return Err(Error::UnexpectedReply);
+            }
             bytes.extend(&reply[..PAYLOAD]);
         } else if [reply[0], reply[2], reply[HEADER + 1]] == [MARK, COMMAND | REPLY, kind] {
             bytes.extend(&reply[HEADER + 2..]);
+        } else if live {
+            return Err(Error::UnexpectedReply);
         }
         if let Some(bytes) = bytes.get(..HALF * 2) {
             let numbers = bytes.as_chunks().0.iter();
@@ -74,9 +105,13 @@ fn samples(port: &mut dyn Port, kind: u8, half: u8) -> Result<Vec<u16>, Error> {
     Err(Error::UnexpectedReply)
 }
 
-fn travel(port: &mut dyn Port, key: u16) -> Result<Option<u8>, Error> {
+pub(super) fn position(key: u16) -> Result<usize, Error> {
     let known = KEYS.iter().position(|&other| u16::from(other) == key);
-    let sensor = usize::from(PLACES[known.ok_or(Error::OtherModel)?]);
+    Ok(usize::from(PLACES[known.ok_or(Error::OtherModel)?]))
+}
+
+fn travel(port: &mut dyn Port, key: u16) -> Result<Option<u8>, Error> {
+    let sensor = position(key)?;
     let samples = samples(port, TRAVEL, (sensor / HALF) as u8 + 1)?;
     let distance = u32::from(samples[sensor % HALF]);
     Ok(Some((distance * 100 / FULL).min(100) as u8))

@@ -4,6 +4,7 @@
 use lifengine_core::{VENDOR, controls::rate_input};
 use ngine_core::{
     device::{Choice, Connection, Error, Input, Origin, Setting, Settings, Storage, Unit},
+    dpi_shift::{Held, Source},
     hid::{self, Collection, HidDevice},
     t,
 };
@@ -27,6 +28,7 @@ const C531: u16 = 0xc531;
 const DPI: Setting = Setting::DpiStage(1);
 const SAMPLES: [u16; 4] = [400, 800, 1800, 3600];
 const HZ: [u16; 4] = [1000, 500, 250, 125];
+static BUS: Mutex<()> = Mutex::new(());
 
 pub struct Mouse {
     pid: u16,
@@ -46,7 +48,6 @@ impl Mouse {
         change: Option<(&Settings, &Settings)>,
         switch: Option<(Option<&Settings>, u8)>,
     ) -> Result<Settings, Error> {
-        static BUS: Mutex<()> = Mutex::new(());
         let _lock = BUS.lock().unwrap_or_else(|e| e.into_inner());
         if crate::system::hub_running() || self.id.is_empty() {
             return Err(Error::Unavailable);
@@ -62,20 +63,7 @@ impl Mouse {
         if self.pid == G400 {
             return g400(&self.id, change);
         }
-        let collection = |usage| {
-            Collection {
-                vid: VENDOR,
-                pid: self.pid,
-                interface: Some(1),
-                usage_page: 0xff00,
-                usage,
-            }
-            .open(&self.id)
-        };
-        let mut link = Usb {
-            short: collection(1)?,
-            long: collection(2)?,
-        };
+        let mut link = self.open()?;
         if self.pid == C531 {
             return receiver::read(&mut link);
         }
@@ -93,6 +81,70 @@ impl Mouse {
             Some((before, after)) => state.confirm(before, after),
             None => Ok(state),
         }
+    }
+
+    fn open(&self) -> Result<Usb, Error> {
+        let collection = |usage| {
+            Collection {
+                vid: VENDOR,
+                pid: self.pid,
+                interface: Some(1),
+                usage_page: 0xff00,
+                usage,
+            }
+            .open(&self.id)
+        };
+        Ok(Usb {
+            short: collection(1)?,
+            long: collection(2)?,
+        })
+    }
+
+    pub fn dpi_shift(self) -> Option<Source> {
+        match self.pid {
+            G400 => Some(Source::live(400..=3600, std::sync::Arc::new(self))),
+            G500S | G700S => Some(Source::new(50..=8200, move |dpi, held| {
+                self.shift(dpi, held)
+            })),
+            _ => None,
+        }
+    }
+
+    fn shift(&self, dpi: u16, held: &Held) -> Result<(), Error> {
+        // Keep the original USB handles for release. No EEPROM directory reads
+        // or switching profiles on a key press, only two short register queries.
+        let (mut link, profile, old, target) = {
+            let _lock = BUS.lock().unwrap_or_else(|e| e.into_inner());
+            if crate::system::hub_running() {
+                return Err(Error::Unavailable);
+            }
+            let mut link = self.open()?;
+            let (profile, old) = live_resolution(&mut link, self.pid)?;
+            let target = ((dpi + 25) / 50) * 50;
+            if !held.down() || old == target {
+                return Ok(());
+            }
+            // A timed-out acknowledgement can still mean the device changed.
+            if let Err(error) = set_live(&mut link, target)
+                && live_resolution(&mut link, self.pid)? != (profile, target)
+            {
+                return Err(error);
+            }
+            (link, profile, old, target)
+        };
+        if !held.wait() {
+            return Ok(());
+        }
+        let _lock = BUS.lock().unwrap_or_else(|e| e.into_inner());
+        if !crate::system::hub_running()
+            && live_resolution(&mut link, self.pid)? == (profile, target)
+        {
+            set_live(&mut link, old)?;
+            if current(&mut link, self.pid)? != (old, old) {
+                return Err(Error::NotConfirmed);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -242,7 +294,23 @@ fn write_dpi(
     if x != y || Some(u32::from(x)) != before.number(DPI) {
         return Err(Error::ChangedMeanwhile);
     }
-    let code = (wanted / 50) as u8;
+    set_live(link, wanted as u16)
+}
+
+fn live_resolution(link: &mut dyn Port, pid: u16) -> Result<([u8; 3], u16), Error> {
+    let profile = link.get(false, 0x0f, 0, 0)?;
+    if !matches!(profile.as_slice(), [0, 0..=4, 0] | [1, 2..=31, 0]) {
+        return Err(Error::EmptyProfile);
+    }
+    let (x, y) = current(link, pid)?;
+    if x != y {
+        return Err(Error::Unavailable);
+    }
+    Ok(([profile[0], profile[1], profile[2]], x))
+}
+
+fn set_live(link: &mut dyn Port, dpi: u16) -> Result<(), Error> {
+    let code = (dpi / 50) as u8;
     let mut packet = [0; 20];
     packet[..8].copy_from_slice(&[17, 0, 0x82, 0x63, code, 0, code, 0]);
     link.request(&packet)?;

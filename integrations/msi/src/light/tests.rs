@@ -14,6 +14,7 @@ struct State {
     shown: Data,
     replies: VecDeque<Vec<u8>>,
     sent: Vec<String>,
+    last: Option<Vec<u8>>,
     is_asleep: bool,
 }
 
@@ -29,6 +30,7 @@ impl Fake {
             shown: model.usual(),
             replies: VecDeque::new(),
             sent: Vec::new(),
+            last: None,
             is_asleep: false,
         })))
     }
@@ -42,8 +44,10 @@ impl Fake {
             model: self.0.borrow().model,
             id: id.into(),
             port: Box::new(self.clone()),
-            zones: None,
+            wanted: Vec::new(),
+            seen: vec![None; self.0.borrow().model.shape().spots().len()],
             sent: None,
+            silent: 0,
         }
     }
 }
@@ -78,6 +82,7 @@ impl Port for Fake {
         }
         let end = report.iter().rposition(|byte| *byte != 0).unwrap();
         state.sent.push(text(&report[6..=end]));
+        state.last = Some(reply.clone());
         state.replies.push_back(reply);
         Ok(())
     }
@@ -110,36 +115,54 @@ fn frame(zones: &[Rgb]) -> Frame {
 
 const WAVE_ON_MOUSE: &str = "01 02 20 05 02 03 01 02 02 00 00 ff ff ff 00 ff";
 
+/// Powtarza klatkę, aż urządzenie potwierdzi cały obraz, jak robi to Studio.
+fn finish(live: &mut Live, zones: &[Rgb]) {
+    for _ in 0..8 {
+        live.send(&frame(zones)).unwrap();
+        if (0..zones.len()).all(|index| live.is_settled(index)) {
+            return;
+        }
+    }
+    panic!("obraz nie doszedł do końca")
+}
+
+fn one_colour(Rgb(r, g, b): Rgb) -> String {
+    let data = format!("01 02 20 01 02 05 01 02 01 00 {r:02x} {g:02x} {b:02x}");
+    data.trim_end_matches(" 00").into()
+}
+
+const ON_LEFT: &str = "01 03 20 02";
+const ON_WHEEL: &str = "01 03 20 01";
+const ON_RIGHT: &str = "01 03 20 04";
+
 #[test]
-fn one_colour_is_one_frame_and_zones_send_only_what_changed() {
+fn a_still_picture_is_confirmed_and_sends_only_what_changed() {
     let mouse = Fake::new(Model::Mouse);
     let mut live = mouse.live("light-zones");
-    live.send(&frame(&[RED; 3])).unwrap();
-    assert_eq!(mouse.sent(), ["01 02 20 01 02 05 01 02 01 00 ff"]);
+    finish(&mut live, &[RED; 3]);
+    // Pierwszy raz bez czekania, drugi z potwierdzeniem.
+    assert_eq!(mouse.sent(), [one_colour(RED), one_colour(RED)]);
 
-    live.send(&frame(&[RED, GREEN, BLUE])).unwrap();
+    finish(&mut live, &[RED, GREEN, BLUE]);
     let red = "01 04 20 01 00 00 05 01 03 01 00 00 00 00 00 00 ff 00 00 64 ff";
     let green = "01 04 20 01 00 00 05 01 03 01 00 00 00 00 00 00 00 ff 00 64 00 ff";
     let blue = "01 04 20 01 00 00 05 01 03 01 00 00 00 00 00 00 00 00 ff 64 00 00 ff";
-    assert_eq!(
-        mouse.sent(),
-        [
-            "01 03 20 02",
-            red,
-            "01 03 20 01",
-            green,
-            "01 03 20 04",
-            blue
-        ]
-    );
+    let sent = mouse.sent();
+    let pairs: Vec<_> = sent.chunks(2).map(|pair| (&*pair[0], &*pair[1])).collect();
+    // Lewa strefa już była czerwona, więc potrzebuje tylko potwierdzenia.
+    assert!(pairs.contains(&(ON_WHEEL, green)) && pairs.contains(&(ON_RIGHT, blue)));
+    assert!(!pairs.contains(&(ON_LEFT, red)));
+    assert!(live.refresh_at().unwrap() > Instant::now() + CALM);
 
-    live.send(&frame(&[RED, GREEN, RED])).unwrap();
-    assert_eq!(mouse.sent(), ["01 03 20 04", red]);
+    finish(&mut live, &[RED, GREEN, RED]);
+    for pair in mouse.sent().chunks(2) {
+        assert_eq!(pair, [ON_RIGHT, red]);
+    }
 
     // Po czasie powtarzamy całość, bo obudzona mysz wraca do swojego efektu.
     live.sent = Instant::now().checked_sub(REPEAT);
     assert!(live.refresh());
-    live.send(&frame(&[RED, GREEN, RED])).unwrap();
+    finish(&mut live, &[RED, GREEN, RED]);
     assert_eq!(mouse.sent().len(), 6);
     assert!(!live.refresh());
 
@@ -148,6 +171,70 @@ fn one_colour_is_one_frame_and_zones_send_only_what_changed() {
     live.release().unwrap();
     assert!(mouse.sent().is_empty());
     assert!(live.send(&frame(&[RED])).is_err());
+}
+
+#[test]
+fn a_moving_picture_changes_the_most_outdated_zone_first() {
+    let mouse = Fake::new(Model::Mouse);
+    let mut live = mouse.live("light-moving");
+    finish(&mut live, &[RED; 3]);
+    mouse.sent();
+    let mut selected = Vec::new();
+    for step in 1..=6 {
+        let zones = [
+            Rgb(255 - step, 0, 0),
+            Rgb(0, 200 + step, 0),
+            Rgb(90, 0, step),
+        ];
+        live.send(&frame(&zones)).unwrap();
+        let sent = mouse.sent();
+        // Zawsze jedna strefa, więc klatka zajmuje dwie szczeliny radia.
+        assert_eq!(sent.len(), 2);
+        selected.push(sent[0].clone());
+        // Wyraźnie inna strefa dochodzi zaraz po zatrzymaniu, a różnica o włos
+        // czeka na spokój.
+        assert_eq!(live.refresh(), step == 1);
+        if step == 2 {
+            assert_eq!(selected, [ON_WHEEL, ON_RIGHT]);
+        }
+    }
+    assert!(selected.contains(&ON_LEFT.to_owned()));
+}
+
+#[test]
+fn similar_zones_move_together_and_get_their_own_colours_at_rest() {
+    let mouse = Fake::new(Model::Mouse);
+    let mut live = mouse.live("light-similar");
+    for step in 0..5 {
+        let zones = [
+            Rgb(10 + step, 0, 0),
+            Rgb(20 + step, 0, 0),
+            Rgb(30 + step, 0, 0),
+        ];
+        live.send(&frame(&zones)).unwrap();
+        assert_eq!(mouse.sent(), [one_colour(Rgb(20 + step, 0, 0))]);
+        // Różnicy prawie nie widać, więc czekamy na koniec ruchu.
+        assert!(!live.refresh());
+        assert!(live.refresh_at().unwrap() <= Instant::now() + CALM);
+    }
+    let still = [Rgb(14, 0, 0), Rgb(24, 0, 0), Rgb(34, 0, 0)];
+    finish(&mut live, &still);
+    let sent = mouse.sent();
+    let mut selected: Vec<_> = sent.iter().step_by(2).map(|s| &**s).collect();
+    selected.sort_unstable();
+    assert_eq!(selected, [ON_WHEEL, ON_LEFT, ON_RIGHT]);
+}
+
+#[test]
+fn a_late_reply_never_confirms_the_next_colour() {
+    let mouse = Fake::new(Model::Mouse);
+    let mut live = mouse.live("light-late");
+    finish(&mut live, &[RED, GREEN, BLUE]);
+    let late = mouse.0.borrow().last.clone().unwrap();
+    mouse.0.borrow_mut().is_asleep = true;
+    live.seen.fill(None);
+    mouse.0.borrow_mut().replies.push_back(late);
+    assert_eq!(live.send(&frame(&[RED, GREEN, BLUE])), Err(Error::Asleep));
 }
 
 #[test]
@@ -174,7 +261,13 @@ fn a_sleeping_mouse_keeps_its_debt() {
     let mut live = mouse.live("light-asleep");
     live.send(&frame(&[RED; 3])).unwrap();
     mouse.0.borrow_mut().is_asleep = true;
+    // W ruchu pojedyncza cisza nic nie znaczy, a nieruchomy obraz czeka na
+    // potwierdzenie.
+    live.send(&frame(&[BLUE; 3])).unwrap();
     assert_eq!(live.send(&frame(&[BLUE; 3])), Err(Error::Asleep));
+    let moving = |step: u32| frame(&[Rgb(step as u8, 0, 0); 3]);
+    let asleep = (1..).find(|step| live.send(&moving(*step)) == Err(Error::Asleep));
+    assert_eq!(asleep, Some(SILENT - 1));
     assert_eq!(live.release(), Err(Error::Asleep));
     mouse.0.borrow_mut().is_asleep = false;
     mouse.sent();

@@ -8,6 +8,8 @@ use ngine_core::{
 };
 use std::collections::BTreeSet;
 
+pub(crate) mod axes;
+
 const BAD: Error = Error::UnexpectedReply;
 
 #[derive(Clone, Copy)]

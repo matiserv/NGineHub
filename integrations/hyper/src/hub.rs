@@ -371,6 +371,9 @@ impl Hub {
                 if let Some(device) = self.device_mut(target) {
                     device.settings.motion = motion;
                 }
+                if motion.is_none() {
+                    let _ = self.hid.send(hid::Message::ForgetMotion(target.clone()));
+                }
                 self.send_motion(target);
                 return true;
             }
@@ -836,6 +839,7 @@ mod tests {
         assert_eq!(hub.view("a").unwrap().motion, Some(motion));
         assert!(hub.obey(&target, Order::Motion(None)));
         assert_eq!(hub.view("a").unwrap().motion, None);
+        assert!(matches!(commands.try_recv(), Ok(hid::Message::ForgetMotion(to)) if to == target));
         assert!(commands.try_recv().is_err());
     }
 }

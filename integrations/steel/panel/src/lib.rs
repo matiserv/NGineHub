@@ -249,6 +249,38 @@ pub fn catalogue() -> Vec<Listed> {
 /// Samo rozpoznanie nie otwiera HID i nie uruchamia silnika. Odbiornik radiowy świadczy
 /// o obecności odbiornika, stan połączenia pokazuje dopiero panel.
 pub fn connected(scan: &ngine_core::adapters::HardwareSnapshot) -> Vec<DetectedDevice> {
+    ngine_core::analog::register(
+        INTEGRATION.id,
+        units(scan.usb()).filter_map(steelngine_core::switches::axes::source),
+    );
+    ngine_core::dpi_shift::register(
+        INTEGRATION.id,
+        units(scan.usb()).filter_map(|usb| {
+            if usb.vid != 0x1038 {
+                return None;
+            }
+            let range = mice::find(usb.pid)?.shift_range()?;
+            let instance = usb.id.clone();
+            let source = ngine_core::dpi_shift::Source::new(range, move |dpi, held| {
+                use ngine_core::device::Error;
+                // A new engine would not know the active resolution. Use only a
+                // running session, and close the pipe on release, even on failure.
+                let (mut tx, _rx) =
+                    steelngine_core::ipc::connect().map_err(|_| Error::Unavailable)?;
+                if held.down() {
+                    tx.send(&steelngine_core::Command::DpiShift {
+                        instance: instance.clone(),
+                        dpi,
+                    })
+                    .map_err(|_| Error::Unavailable)?;
+                    held.wait();
+                }
+                tx.finish().map_err(|_| Error::Unavailable)
+            })
+            .require_single_stage();
+            Some((usb.id.clone(), source))
+        }),
+    );
     units(scan.usb())
         .filter_map(|usb| {
             let device = identify(usb.vid, usb.pid, usb.id.clone())?;

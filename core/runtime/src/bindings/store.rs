@@ -141,7 +141,7 @@ impl Device {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         profile
-            .validate(self.mouse, true)
+            .validate_portable(self.mouse)
             .map_err(|_| io::ErrorKind::InvalidData)?;
         let mut portable = profile.clone();
         portable.app.clear();
@@ -160,7 +160,7 @@ impl Device {
         let file: Export = read(path, MAX_PROFILE_BYTES)?;
         if file.version != 1
             || file.mouse != self.mouse
-            || file.profile.validate(self.mouse, true).is_err()
+            || file.profile.validate_portable(self.mouse).is_err()
         {
             return Err(io::ErrorKind::InvalidData.into());
         }

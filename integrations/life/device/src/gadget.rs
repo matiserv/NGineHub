@@ -18,8 +18,10 @@ use ngine_core::live::Frame;
 use ngine_core::trace;
 
 mod onboard;
+mod shift;
 
 pub use onboard::Sector;
+pub use shift::DpiShift;
 
 /// Rozmowa z jednym urządzeniem: miejsce funkcji, jej numer i parametry.
 pub trait Talk {
@@ -1583,6 +1585,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         other_owner: std::cell::Cell<bool>,
+        follow_dpi: bool,
         features: Vec<(u16, u8)>,
         answers: RefCell<Answers>,
         log: RefCell<Vec<(u16, u8, Vec<u8>)>>,
@@ -1634,6 +1637,11 @@ mod tests {
             self.log
                 .borrow_mut()
                 .push((id, function, parameters.to_vec()));
+            if self.follow_dpi && (id, function) == (feature::DPI, 3) {
+                self.answers
+                    .borrow_mut()
+                    .insert((id, vec![2]), parameters.to_vec());
+            }
             let answers = self.answers.borrow();
             let mut call = vec![function];
             call.extend(parameters);
@@ -1690,6 +1698,81 @@ mod tests {
             .answer(0x8070, &[2, 1, 1], &[1, 1, 0, 0x0a])
             .answer(0x8070, &[2, 1, 2], &[1, 2, 0, 1])
             .feature(0x8100, 0)
+    }
+
+    fn managed_mouse() -> Session<Fake> {
+        let mut talk = mouse().answer(feature::ONBOARD, &[2], &[HOST_MODE]).answer(
+            feature::ONBOARD,
+            &[4],
+            &[0, 1],
+        );
+        talk.follow_dpi = true;
+        let mut session = Session::open(talk, 0xc08b).unwrap();
+        assert!(!session.supports_dpi_shift());
+        session.host = true;
+        session.gadget.dpi_shift = session.supports_dpi_shift();
+        session.talk.log.borrow_mut().clear();
+        session
+    }
+
+    #[test]
+    fn dpi_shift_uses_live_g502_sensor_and_leaves_persistent_settings_untouched() {
+        let session = managed_mouse();
+        let before = session.gadget.clone();
+        session
+            .talk
+            .answers
+            .borrow_mut()
+            .insert((feature::DPI, vec![2]), vec![0, 2, 88]);
+        let hold = session.begin_shift(216, || true).unwrap().unwrap();
+        assert_eq!(session.gadget, before);
+        session.end_shift(hold).unwrap();
+        assert_eq!(
+            session.talk.sent(feature::DPI, 3),
+            [vec![0, 0, 200], vec![0, 2, 88]]
+        );
+        assert!(session.talk.log.borrow().iter().all(|(feature, call, _)| {
+            matches!(
+                (*feature, *call),
+                (feature::DPI, 2 | 3) | (feature::ONBOARD, 2 | 4)
+            )
+        }));
+    }
+
+    #[test]
+    fn dpi_shift_never_reverts_another_profile_or_a_hardware_change() {
+        for (feature, call, value) in [
+            (feature::ONBOARD, 4, vec![0, 2]),
+            (feature::DPI, 2, vec![0, 2, 88]),
+        ] {
+            let session = managed_mouse();
+            let hold = session.begin_shift(250, || true).unwrap().unwrap();
+            session
+                .talk
+                .answers
+                .borrow_mut()
+                .insert((feature, vec![call]), value);
+            session.end_shift(hold).unwrap();
+            assert_eq!(session.talk.sent(feature::DPI, 3), [vec![0, 0, 250]]);
+        }
+    }
+
+    #[test]
+    fn dpi_shift_aborts_when_released_during_read_and_excludes_receivers() {
+        let mut session = managed_mouse();
+        let first = std::cell::Cell::new(true);
+        assert!(
+            session
+                .begin_shift(200, || first.replace(false))
+                .unwrap()
+                .is_none()
+        );
+        assert!(session.talk.sent(feature::DPI, 3).is_empty());
+        session.talk.wireless = true;
+        assert!(!session.supports_dpi_shift());
+        session.talk.wireless = false;
+        session.talk.features.push((feature::DPI_EXTENDED, 0));
+        assert!(!session.supports_dpi_shift());
     }
 
     #[test]

@@ -218,6 +218,12 @@ pub fn catalogue() -> impl Iterator<Item = Listed> {
 }
 
 pub fn connected(scan: &HardwareSnapshot) -> Vec<DetectedDevice> {
+    ngine_core::dpi_shift::register(
+        crate::INTEGRATION.id,
+        MOUSE
+            .find(scan.usb())
+            .map(|usb| (usb.id.clone(), mouse::shift::source(usb.clone()))),
+    );
     let board = scan
         .base_board()
         .and_then(|board| motherboard(board, scan.usb()));

@@ -77,8 +77,12 @@ fn is_genuine(kind: Kind, port: &mut dyn Port) -> Result<(), Error> {
             year.trim().parse::<u16>().ok()
         });
         // Oprogramowanie z 2020 i 2021 roku kalibruje się inaczej.
-        let is_known = firmware.first() == Some(&0x20) && year.is_some_and(|year| year >= 2022);
-        return is_known.then_some(()).ok_or(Error::OtherModel);
+        return match year.filter(|_| firmware.first() == Some(&0x20)) {
+            None => Err(Error::OtherModel),
+            Some(2020 | 2021) => Err(Error::OldFirmware),
+            Some(year) if year >= 2022 => Ok(()),
+            Some(_) => Err(Error::OtherModel),
+        };
     }
     let firmware = port.feature(0xa3, REPLY)?;
     let address = port.feature(0x81, REPLY);

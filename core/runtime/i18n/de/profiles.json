@@ -47,7 +47,7 @@
   "profiles.invalid_app": "EXE auswählen. Jede App kann ein Profil haben.",
   "profiles.invalid_step": "Makros prüfen. Schritte hinzufügen und alle Tasten loslassen.",
   "profiles.invalid_key": "Tastenbelegungen und Makroverweise prüfen.",
-  "profiles.invalid_layer": "Eine Ebenentaste in der Basisbelegung festlegen.",
+  "profiles.invalid_layer": "Lege eine Ebenentaste in der Basisbelegung fest. Lass die Umschalttasten in der zweiten Ebene frei.",
   "profiles.invalid_block": "Das Sperren einer Taste erfordert Taste ersetzen.",
   "profiles.invalid_left": "Weise den Linksklick in der Basisbelegung einer anderen Taste zu.",
   "profiles.limit": "Limit für Profile, Belegungen oder Makros erreicht.",

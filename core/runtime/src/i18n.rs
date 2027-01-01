@@ -1,5 +1,6 @@
 //! Jeden wybór języka dla huba, paneli i silników. Odczyt w gorącej
 //! ścieżce renderowania to tylko atomowy odczyt numeru języka.
+pub use ngine_i18n::source_label;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{
@@ -104,6 +105,23 @@ ngine_i18n::static_labels!();
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn magnetic_options_keep_their_translation_across_live_language_changes() {
+        for captions in [
+            ngine_i18n::translations!("device.snap.last"),
+            ngine_i18n::translations!("device.snap.neither"),
+            ngine_i18n::translations!("device.socd.both"),
+            ngine_i18n::translations!("via.socd.first"),
+            ngine_i18n::translations!("via.socd.second"),
+            ngine_i18n::translations!("device.dks.press_and_release"),
+            ngine_i18n::translations!("device.magnetic.none"),
+        ] {
+            for lang in Language::ALL {
+                assert_eq!(label_in(captions[0], lang), captions[lang as usize]);
+            }
+        }
+    }
+
     #[test]
     fn supported_languages_round_trip() {
         for lang in Language::ALL {

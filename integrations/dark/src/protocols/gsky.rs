@@ -8,12 +8,13 @@ use ngine_core::{
     device::{
         Choice, Error, Input, Origin, Profiles, Setting, Settings, Storage, Topic, Unit, key_name,
     },
+    lights::{Shape, form::Form},
     t, trace,
 };
 
 use super::{
     Family,
-    entries::changed_colours,
+    entries::{FN, changed_colours},
     macros::{Bank, Edit, Event, Macro, Repeat},
     onboard,
     pairs::{self, Pair, SnapTap},
@@ -529,6 +530,11 @@ fn write_timing(port: &mut dyn Port, before: &Settings, after: &Settings) -> Res
 }
 
 impl Family for Gsky {
+    fn keyboard_shape(&self) -> Option<Shape> {
+        let keys = keys(self.iso).map(|&(_, code)| code);
+        Some(Form::Tenkeyless.shape(keys.chain([FN])))
+    }
+
     fn read(&self, port: &mut dyn Port) -> Result<Settings, Error> {
         let profile = active_profile(port)?;
         let lighting = ask(port, Command::Lighting, &[profile])?;

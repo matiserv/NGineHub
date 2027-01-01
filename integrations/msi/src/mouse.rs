@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod buttons;
+pub(super) mod shift;
 #[cfg(test)]
 mod tests;
 
@@ -140,6 +141,7 @@ fn write(
     before: &Settings,
     after: &Settings,
 ) -> Result<Settings, Error> {
+    shift::before_save(port, id)?;
     let now = read(port, id)?;
     let edits = after.changed_from(before);
     let is_stale = |&setting: &Setting| now.value(setting) != before.value(setting);
@@ -173,6 +175,7 @@ fn write(
 }
 
 fn select_profile(port: &mut dyn Port, id: &str, number: u8) -> Result<Settings, Error> {
+    shift::before_save(port, id)?;
     let count = PROFILES.max(ask(port, Command::Profile)?);
     if !(1..=count).contains(&number) {
         return Err(Error::Unavailable);

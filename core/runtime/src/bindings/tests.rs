@@ -187,3 +187,97 @@ fn toggling_twice_stops_immediately_and_repeats_are_exact() {
         [(65, true), (65, false), (65, true), (65, false)]
     );
 }
+
+#[test]
+fn held_and_toggle_keys_can_coexist_but_a_toggle_always_has_a_way_back() {
+    let mut p = Deck::default().profiles.remove(0);
+    p.bindings = vec![
+        binding(4, Action::Layer),
+        binding(5, Action::ToggleLayer),
+        Binding {
+            shifted: true,
+            ..binding(6, Action::Stop)
+        },
+    ];
+    assert!(p.validate(true, true).is_ok());
+    p.bindings[2].source = 5;
+    assert_eq!(p.validate(true, true), Err(Invalid::Layer));
+    p.bindings[2].source = 1;
+    assert_eq!(p.validate(true, true), Err(Invalid::LeftClick));
+    assert!(p.validate(true, false).is_ok());
+    p.bindings[2].source = 6;
+    p.bindings[1].source = WHEEL_UP;
+    assert_eq!(p.validate(true, false), Err(Invalid::Layer));
+}
+
+#[test]
+fn gesture_resolves_only_one_unambiguous_direction_above_threshold() {
+    let mut g = Gesture::default();
+    for (dx, dy, vk) in [
+        (0, -120, 0x26),
+        (120, 10, 0x27),
+        (-1, 120, 0x28),
+        (-120, 0, 0x25),
+    ] {
+        assert_eq!(g.resolve(dx, dy).unwrap().key, vk);
+    }
+    assert!(g.resolve(119, 0).is_none());
+    assert!(g.resolve(200, 200).is_none());
+    assert!(g.resolve(i32::MIN, i32::MAX).is_none());
+    g.outputs[3] = None;
+    assert!(g.resolve(-1000, 0).is_none());
+    assert_eq!(g.resolve(0, i32::MIN).unwrap().key, 0x26);
+}
+
+#[test]
+fn gesture_and_dpi_need_a_holdable_source_on_an_identified_mouse() {
+    for action in [Action::Gesture(Gesture::default()), Action::DpiShift(800)] {
+        let mut p = Deck::default().profiles.remove(0);
+        p.bindings.push(binding(5, action));
+        assert!(p.validate(true, false).is_ok());
+        assert_eq!(p.validate(true, true), Err(Invalid::PhysicalMouse));
+        assert!(p.validate_portable(true).is_ok());
+        p.bindings[0].source = WHEEL_DOWN;
+        assert_eq!(p.validate(true, false), Err(Invalid::PhysicalMouse));
+        p.bindings[0].source = 0x7c; // F13 on the mouse side panel.
+        assert_eq!(p.validate(false, false), Err(Invalid::PhysicalMouse));
+        assert!(p.validate(true, true).is_ok());
+    }
+}
+
+#[test]
+fn reject_invalid_dpi_and_gesture_presets_and_keep_v1_layer_names() {
+    let mut p = Deck::default().profiles.remove(0);
+    let mut reserved = Gesture::default();
+    reserved.outputs[0].as_mut().unwrap().key = PAUSE_KEY;
+    for action in [
+        Action::DpiShift(0),
+        Action::Gesture(reserved),
+        Action::Gesture(Gesture {
+            distance: 0,
+            ..Default::default()
+        }),
+        Action::Gesture(Gesture {
+            outputs: [None; 4],
+            ..Default::default()
+        }),
+    ] {
+        p.bindings = vec![binding(5, action)];
+        assert_eq!(p.validate(true, false), Err(Invalid::Assignment));
+    }
+    assert_eq!(serde_json::to_string(&Action::Layer).unwrap(), r#""layer""#);
+    p.bindings = vec![
+        binding(4, Action::ToggleLayer),
+        binding(5, Action::Gesture(Gesture::default())),
+        binding(6, Action::DpiShift(800)),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile.json");
+    let device = Device {
+        mouse: true,
+        instance: "test".into(),
+        provider: "test".into(),
+    };
+    device.export(&path, &p).unwrap();
+    assert_eq!(device.import(&path).unwrap(), p);
+}

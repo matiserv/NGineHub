@@ -1,6 +1,6 @@
 # NgineApp i NGineHub
 
-NgineApp jest osobnym projektem dla Androida 9 lub nowszego. Do prób z NGineHub v0.5.0 służy APK w wersji debug. Paczki NGineHub dla Windows i Linuksa nie zawierają aplikacji na telefon. Serwer mobilny jest częścią NGineHub dla Windows i działa także po zminimalizowaniu okna. Wymaga działającego huba.
+NgineApp jest osobnym projektem dla Androida 9 lub nowszego. Do prób z NGineHub służy APK w wersji debug. Paczki NGineHub dla Windows i Linuksa nie zawierają aplikacji na telefon. Serwer mobilny jest częścią NGineHub dla Windows i działa także po zminimalizowaniu okna. Wymaga działającego huba.
 
 ## Parowanie w sieci lokalnej
 
@@ -17,7 +17,7 @@ Wystarczy lokalne połączenie z komputerem. Pozostaw przekierowania routera wy�
 | --- | --- |
 | Odczyt | Stan i baterie, odczyt obsługiwanych ustawień, dostępne sceny. Brak zaznaczonych dodatkowych uprawnień daje dostęp tylko do odczytu. |
 | Bieżące sterowanie | Zmiany ulotne, aktywacja scen, podgląd RGB, audio, układy ekranów, przełącznik nakładki. |
-| Profile i makra | Edycja profili i przypisań gier, sekwencje klawiszy i opóźnień, sceny. Do zmian mapy i grup Studio potrzeba również bieżącego sterowania. |
+| Profile i makra | Edycja profili i przypisań gier, sekwencje klawiszy i opóźnień, sceny. Zmiany mapy i grup Studio oraz edycja zestawu profili zawierającego DPI Shift lub osie analogowe wymagają również bieżącego sterowania. |
 | Zapis sprzętowy | Zapis ustawień do urządzenia, wybór obsługiwanego profilu sprzętowego. Ręczne przesyłanie na obsługiwane ekrany wymaga również bieżącego sterowania. |
 | Hub | Skanowanie, alerty, osobne przełączniki autostartu, sprawdzenie dostępności aktualizacji oraz układy nakładki globalne i dla gier. |
 | Nagrania | Stan, pauza, zapis klipu, konfiguracja wcześniej zatwierdzonych gier, biblioteka, odtwarzanie z dźwiękiem, przypinanie oraz eksport przyciętej kopii z miksem. |
@@ -41,6 +41,16 @@ Wybór nowych okien i źródeł do nagrywania, lokalnych plików EXE lub CSV dla
 | 03.8 Hub | Sterować integracjami i ich autostartem niezależnie od autostartu huba. Ponowić wykrywanie, restartować obsługiwane moduły RGB, zmieniać obsługę USB w rgbNgine, wygaszanie w SteelNGine i ustawienia dopuszczonych rozszerzeń. Tworzyć i testować alerty, sprawdzić diagnostykę, uprawnienia telefonu i aktualizacje, zarządzać kopiami ustawień. | Panel integracji lub aktualizacji w hubie. Przyznawanie uprawnień, uruchamianie poleceń rozszerzeń i instalacja pozostają na PC. |
 | 03.9 Widoki | Przypinać karty i akcje, ustawiać kolejność, wrócić z trybu zaawansowanego do prostego z zachowaniem szkicu. | Pulpit telefonu zapamiętany dla danego komputera. |
 | 03.10 Synchronizacja | Porównać wersję początkową, aktualną wersję PC i własny szkic. Połączyć rozłączne zmiany list, stref i sekwencji. Przy konflikcie wybrać wersję, przy częściowym zapisie sprawdzić wynik każdego pola. Po utracie odpowiedzi odczytać wynik po identyfikatorze. | Komunikat z wynikami pól i aktualny stan odczytany z huba. |
+
+### Warstwy, gesty i czasowa zmiana DPI
+
+W zaawansowanym widoku przypisań wybierz przycisk i przypisz **Przytrzymaj warstwę** lub **Przełącz warstwę**. Po zapisaniu możesz przypisać pozostałym przyciskom skróty na drugiej warstwie. Przycisk przełączania zostaw na niej wolny, aby dało się wrócić.
+
+W trybie **Dodaj akcję** wybierz **Gest myszy**, kierunek, skrót i minimalny ruch. Zapis dotyczy wybranego kierunku. Pozostałe skróty zachowują swoje wartości. Przy pierwszym przypisaniu wszystkie kierunki domyślnie wysyłają klawisze strzałek. Cofnięcie myszy w pobliże początku przed puszczeniem przycisku anuluje gest.
+
+Opcja [**DPI Shift**](dpi-shift.md) wymaga myszy z obsługą chwilowej zmiany czułości. Przytrzymanie przycisku na myszy zmienia DPI, a wykryta ręczna zmiana ma pierwszeństwo przy zwalnianiu. Akcje są wykonywane na PC przy działającym hubie. Edycja z telefonu nie symuluje naciśnięć na żądanie.
+
+W profilu [zgodnej klawiatury](keyboard-controls.md#analogue-xbox-axes-on-windows) włącz **Analogowe osie Xbox**. Wybierz klawisze dla obu drążków i spustów oraz ustaw początek ruchu i pełne wychylenie. Dany klawisz można przypisać tylko raz. Zapis mapowania zachowuje dotychczasowy stan włączenia profili. Podgląd nacisku i wyjście XInput działają na komputerze. Sterowanie w grze wymaga osobnego sterownika kontrolera w Windows.
 
 ### Kopie i konflikty
 

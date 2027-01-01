@@ -38,7 +38,7 @@ Switch controllers answer a battery question without changing the mode. The butt
 
 ## Stick calibration
 
-Calibration writes to the controller only after a click on **Save to controller**. Until then you can test the new values and cancel.
+The **Calibration** tab shows the steps and a live view of both sticks. For a controller without calibration it says why. Calibration writes to the controller only after a click on **Save to controller**. Until then you can test the new values and cancel.
 
 **DualShock 4 and DualSense** use the service commands known from [dualshock-tools](https://github.com/dualshock-tools/dualshock-tools.github.io). Permanent memory stays locked while you calibrate. Saving unlocks it, stores the values and locks it again. NGineHub reads the lock back after every change and reports an error if it does not match. It refuses to start when:
 
