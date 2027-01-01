@@ -45,12 +45,19 @@ impl Row {
     }
 }
 
-/// Testy nie mogą ruszać zgód użytkownika.
+#[cfg(not(test))]
 pub(super) fn folder() -> io::Result<PathBuf> {
-    match cfg!(test) {
-        true => Ok(std::env::temp_dir().join("ngine-core-tests")),
-        false => ngine_platform::data_dir(),
+    ngine_platform::data_dir()
+}
+
+/// Każdy test ma własny plik zgód i blokady. Kolejne otwarcia urządzenia
+/// w tym samym teście nadal odczytują tę samą kopię świateł.
+#[cfg(test)]
+pub(super) fn folder() -> io::Result<PathBuf> {
+    thread_local! {
+        static ROOT: tempfile::TempDir = tempfile::tempdir().expect("RGB test directory");
     }
+    Ok(ROOT.with(|dir| dir.path().to_owned()))
 }
 
 fn file() -> io::Result<PathBuf> {
@@ -121,17 +128,26 @@ pub(super) fn forget(key: &str, lights: &Point) -> io::Result<()> {
 }
 
 #[cfg(test)]
-pub(super) fn reset(key: &str) {
-    change(&file().unwrap(), key, |row| *row = Row::default()).unwrap();
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         config::Rgb,
         device::{Input, Origin, Profiles, Setting, Storage},
     };
+
+    #[test]
+    fn parallel_fixtures_do_not_contend_for_the_same_file() {
+        let path = file().unwrap();
+        let _guard = lock(&path).unwrap();
+        std::thread::spawn(|| {
+            change(&file().unwrap(), "board", |row| row.allowed = true).unwrap();
+            assert!(row("board").unwrap().unwrap().allowed);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(file().unwrap(), path);
+        assert!(row("board").unwrap().is_none());
+    }
 
     fn lights(profile: u8, colour: Rgb) -> Kept {
         let mut settings = Settings::new(Storage::Device, Origin::Device)

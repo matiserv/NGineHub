@@ -27,7 +27,6 @@ struct Board {
 
 impl Board {
     fn new(id: &str, has_keys: bool) -> Arc<Self> {
-        wear::reset(&key(Element::Keyboard, id));
         Arc::new(Self {
             id: id.into(),
             memory: Mutex::new(Memory {
